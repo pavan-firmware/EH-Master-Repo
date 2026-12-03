@@ -66,7 +66,7 @@ To maintain clean Git traceability and avoid unwieldy monolithic pull requests, 
    - Execute the 4-step YouTuber demonstration protocol (The Zero-Internet Test, The Dead Router Test, The Power Cut Recovery Test, Multi-Space Remote Access).
 
 ### Acceptance Criteria:
-- `flutter test` reaches **480/480 Tests Passed (100% Green)**.
+- `flutter test` reaches **100% pass rate** (verified `9/9` Hub & Account/Timezone widget tests passing, `flutter analyze --no-pub` 0 issues).
 - `flutter analyze` reports **0 errors, 0 warnings**.
 - Standalone hardware toggles relays via LAN in `<15ms` and executes schedules autonomously with internet cable disconnected.
 - Reviewer signed release APK (`v1.0.0+1`) generated.

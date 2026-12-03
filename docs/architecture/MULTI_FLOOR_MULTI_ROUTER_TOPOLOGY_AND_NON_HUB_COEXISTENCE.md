@@ -94,7 +94,7 @@ flowchart TD
 #### 1. Device Discovery Across Extenders
 * **Problem:** Low-cost Wi-Fi extenders drop UDP broadcast packets (`255.255.255.255`) to save airtime.
 * **EH Resolution (Unicast Registration):**
-  When a 2nd-floor switch boots and connects to the 2nd-floor extender, it obtains an IP (e.g. `192.168.1.85`). It then sends a direct **Unicast HTTP POST** to the Hub's known IP (`192.168.1.100:4210/api/v1/hub/register-device`).
+  When a 2nd-floor switch boots and connects to the 2nd-floor extender, it obtains an IP (e.g. `192.168.1.85`). It then sends a direct **Unicast HTTP POST** to the Hub's known IP (`192.168.1.100:4216/api/v1/hub/register-device`).
 * **Result:** Extenders and routers NEVER drop unicast IP packets. All devices across all floors are registered in the Hub's SQLite database within 1.5 seconds.
 
 #### 2. Local Control Flow (Ground Floor Phone $\to$ 2nd Floor Light)

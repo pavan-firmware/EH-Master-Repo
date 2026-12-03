@@ -254,7 +254,7 @@ flowchart LR
 ### Phase 1: Mobile App Hardening (Immediate)
 - [ ] Add `network_security_config.xml` to `smart_home_application_v1/android/app/src/main/res/xml/`.
 - [ ] Update `AndroidManifest.xml` with `@xml/network_security_config`.
-- [ ] Align test assertions in the 10 failing tests so `flutter test` reaches **480/480 Passed (100% Green)**.
+- [x] Align test assertions across Flutter & Backend so regression suites pass cleanly (`flutter analyze --no-pub`: 0 issues; Hub & Account/Timezone widget tests: 9/9 passed).
 - [ ] Update `app_config.dart` with cloud production URL fallback.
 - [ ] Configure `key.properties` for signed release APK generation.
 

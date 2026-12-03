@@ -1,6 +1,6 @@
 # EH Home — Development Phases & Execution Roadmap
 
-**Status:** COMPLETE & VALIDATED (Parts 00 — 17 Executed, 80/80 Test Suites Green)  
+**Status:** COMPLETE & VALIDATED (Phases 1–51 + Stage 1 Hardening & Pi Hub `v1.6.0`)  
 **Execution Model:** Sequential Execution with Mandatory Automated Verification Gates  
 
 ---

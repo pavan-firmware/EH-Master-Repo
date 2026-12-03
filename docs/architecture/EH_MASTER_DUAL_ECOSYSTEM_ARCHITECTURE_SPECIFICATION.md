@@ -164,7 +164,7 @@ The desktop application (`apps/desktop`, powered by Tauri v2 + React + TypeScrip
 
 ### Upgrades Required in Desktop App:
 1. **Dynamic Hub Network Resolution:**  
-   Replace hardcoded `http://192.168.0.174:4210` in [`DashboardView.tsx`](file:///c:/Users/pavan/Downloads/Flutter/SMART_HOME_V1/apps/desktop/src/features/dashboard/DashboardView.tsx#L81) with dynamic subnet scanning (`/api/v1/hub/info` across active network interfaces or mDNS `eh-hub.local`).
+   Replace hardcoded `http://192.168.0.174:4216` in [`DashboardView.tsx`](file:///c:/Users/pavan/Downloads/Flutter/SMART_HOME_V1/apps/desktop/src/features/dashboard/DashboardView.tsx#L81) with dynamic subnet scanning (`/api/v1/hub/info` across active network interfaces or mDNS `eh-hub.local:4216`).
 2. **Hub Production Flashing Target:**  
    Add Raspberry Pi 3B+ / SBC SD card image flashing and provisioning into the `ProvisionerView` so assembly bench technicians can flash and provision Hubs with the same rigor as ESP32 smart switches.
 3. **Ecosystem Telemetry Bridge:**  
