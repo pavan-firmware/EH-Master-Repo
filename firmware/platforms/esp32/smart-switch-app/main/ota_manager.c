@@ -1,4 +1,5 @@
 #include "ota_manager.h"
+#include "ed25519_verify.h"
 #include "status_led.h"
 #include "app_lifecycle.h"
 #include <stdio.h>
@@ -26,6 +27,20 @@
 #ifndef EH_FIRMWARE_VERSION
 #define EH_FIRMWARE_VERSION "1.1.0"
 #endif
+
+#ifndef EH_OTA_ED25519_PUBKEY_HEX
+#define EH_OTA_ED25519_PUBKEY_HEX "300f10c5e89486b6223e39fd8ce3122728a79338cab488b09d8919579e7a2769"
+#endif
+
+bool ota_verify_ed25519_sha256(const uint8_t digest[32], const char* sig_hex_128)
+{
+    if (!digest || !sig_hex_128) return false;
+    uint8_t sig[64];
+    uint8_t pk[32];
+    if (!eh_hex_decode(sig_hex_128, sig, sizeof(sig))) return false;
+    if (!eh_hex_decode(EH_OTA_ED25519_PUBKEY_HEX, pk, sizeof(pk))) return false;
+    return eh_ed25519_verify(sig, digest, 32, pk);
+}
 
 static volatile eh_ota_state_t s_ota_state = EH_OTA_STATE_IDLE;
 static volatile int s_ota_progress_pct = 0;
@@ -218,7 +233,9 @@ static bool run_http_streaming_ota(const eh_ota_manifest_t* manifest)
 
     mbedtls_sha256_context sha_ctx;
     bool check_sha = (strlen(manifest->sha256) == 64);
-    if (check_sha) {
+    bool check_sig = (strlen(manifest->ed25519_signature) == 128);
+    bool hash_needed = check_sha || check_sig;
+    if (hash_needed) {
         mbedtls_sha256_init(&sha_ctx);
         mbedtls_sha256_starts(&sha_ctx, 0);
     }
@@ -242,7 +259,7 @@ static bool run_http_streaming_ota(const eh_ota_manifest_t* manifest)
             break;
         }
 
-        if (check_sha) {
+        if (hash_needed) {
             mbedtls_sha256_update(&sha_ctx, buf, data_read);
         }
         err = esp_ota_write(update_handle, buf, data_read);
@@ -268,22 +285,33 @@ static bool run_http_streaming_ota(const eh_ota_manifest_t* manifest)
         ok = false;
     }
 
-    if (ok && check_sha) {
+    if (ok && hash_needed) {
         s_ota_state = EH_OTA_STATE_VERIFYING;
         uint8_t digest[32];
         char hex_digest[65];
         mbedtls_sha256_finish(&sha_ctx, digest);
-        for (int i = 0; i < 32; i++) {
-            sprintf(hex_digest + (i * 2), "%02x", digest[i]);
+        if (check_sha) {
+            for (int i = 0; i < 32; i++) {
+                sprintf(hex_digest + (i * 2), "%02x", digest[i]);
+            }
+            hex_digest[64] = '\0';
+            if (strcasecmp(hex_digest, manifest->sha256) != 0) {
+                snprintf(s_ota_last_error, sizeof(s_ota_last_error), "SHA-256 checksum mismatch");
+                ESP_LOGE(TAG, "SHA-256 mismatch: expected %s, got %s", manifest->sha256, hex_digest);
+                ok = false;
+            }
         }
-        hex_digest[64] = '\0';
-        if (strcasecmp(hex_digest, manifest->sha256) != 0) {
-            snprintf(s_ota_last_error, sizeof(s_ota_last_error), "SHA-256 checksum mismatch");
-            ESP_LOGE(TAG, "SHA-256 mismatch: expected %s, got %s", manifest->sha256, hex_digest);
-            ok = false;
+        if (ok && check_sig) {
+            if (!ota_verify_ed25519_sha256(digest, manifest->ed25519_signature)) {
+                snprintf(s_ota_last_error, sizeof(s_ota_last_error), "Ed25519 signature verification failed");
+                ESP_LOGE(TAG, "OTA rejected: Ed25519 signature verification failed");
+                ok = false;
+            } else {
+                ESP_LOGI(TAG, "OTA Ed25519 signature verified cleanly");
+            }
         }
     }
-    if (check_sha) {
+    if (hash_needed) {
         mbedtls_sha256_free(&sha_ctx);
     }
 
