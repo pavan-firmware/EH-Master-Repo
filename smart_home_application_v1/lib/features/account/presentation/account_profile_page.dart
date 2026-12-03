@@ -621,11 +621,12 @@ class _AccountProfilePageState extends State<AccountProfilePage> {
                       style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, letterSpacing: 0.8, color: tokens.textTertiary),
                     ),
                     const SizedBox(height: 10),
-                    Container(
-                      decoration: BoxDecoration(
-                        color: tokens.surfaceCard,
+                    Material(
+                      color: tokens.surfaceCard,
+                      clipBehavior: Clip.antiAlias,
+                      shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(18),
-                        border: Border.all(color: tokens.borderSubtle),
+                        side: BorderSide(color: tokens.borderSubtle),
                       ),
                       child: ListTile(
                         contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
@@ -675,32 +676,35 @@ class _AccountProfilePageState extends State<AccountProfilePage> {
                         child: Text('No active device sessions found.', style: TextStyle(color: tokens.textSecondary)),
                       )
                     else
-                      ..._sessions.map((s) => Container(
-                            margin: const EdgeInsets.only(bottom: 12),
-                            decoration: BoxDecoration(
+                      ..._sessions.map((s) => Padding(
+                            padding: const EdgeInsets.only(bottom: 12),
+                            child: Material(
                               color: tokens.surfaceCard,
-                              borderRadius: BorderRadius.circular(16),
-                              border: Border.all(color: tokens.borderSubtle),
-                            ),
-                            child: ListTile(
-                              contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-                              leading: Container(
-                                padding: const EdgeInsets.all(10),
-                                decoration: BoxDecoration(
-                                  color: tokens.surfaceElevated,
-                                  borderRadius: BorderRadius.circular(12),
+                              clipBehavior: Clip.antiAlias,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(16),
+                                side: BorderSide(color: tokens.borderSubtle),
+                              ),
+                              child: ListTile(
+                                contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+                                leading: Container(
+                                  padding: const EdgeInsets.all(10),
+                                  decoration: BoxDecoration(
+                                    color: tokens.surfaceElevated,
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                                  child: Icon(Icons.phone_android_rounded, color: tokens.bluePrimary, size: 22),
                                 ),
-                                child: Icon(Icons.phone_android_rounded, color: tokens.bluePrimary, size: 22),
-                              ),
-                              title: Text(s.deviceName, style: TextStyle(fontWeight: FontWeight.w700, color: tokens.textPrimary)),
-                              subtitle: Padding(
-                                padding: const EdgeInsets.only(top: 3),
-                                child: Text('${s.ipAddress} • ${s.userAgent}', style: TextStyle(fontSize: 12, color: tokens.textSecondary)),
-                              ),
-                              trailing: IconButton(
-                                icon: Icon(Icons.delete_outline_rounded, color: const Color(0xFFEF4444)),
-                                tooltip: 'Revoke session',
-                                onPressed: () => _revokeSession(s.id),
+                                title: Text(s.deviceName, style: TextStyle(fontWeight: FontWeight.w700, color: tokens.textPrimary)),
+                                subtitle: Padding(
+                                  padding: const EdgeInsets.only(top: 3),
+                                  child: Text('${s.ipAddress} • ${s.userAgent}', style: TextStyle(fontSize: 12, color: tokens.textSecondary)),
+                                ),
+                                trailing: IconButton(
+                                  icon: Icon(Icons.delete_outline_rounded, color: const Color(0xFFEF4444)),
+                                  tooltip: 'Revoke session',
+                                  onPressed: () => _revokeSession(s.id),
+                                ),
                               ),
                             ),
                           )),
