@@ -220,7 +220,7 @@ To guarantee enterprise-grade stability, zero false relay toggles, and total iso
 #### Rule 4: 3-Second Heartbeat & Silent Transparent Fallback (Zero Downtime)
 * **Threat:** A user, child, or pet accidentally unplugs the Hub's power cord. If the app remains locked waiting for hub responses, the user is left unable to control their home.
 * **Production Implementation:**
-  * The Flutter app maintains a lightweight UDP/mDNS heartbeat check to `eh-hub.local:4210` with a 1.5-second interval.
+  * The Flutter app maintains a lightweight HTTP/mDNS heartbeat check to `eh-hub.local:4216` (with UDP discovery on port `4210`) at a 1.5-second interval.
   * If two consecutive heartbeats fail (3.0 seconds elapsed):
     1. The app runtime flips internal routing to **Direct Device LAN / Cloud Fallback Mode**.
     2. Subsequent UI toggles dispatch direct UDP/HTTP packets (`/api/v1/control`) directly to individual switch IP addresses or cloud MQTT.

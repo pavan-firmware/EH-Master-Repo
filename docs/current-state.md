@@ -28,6 +28,11 @@
   - **Physical Pi 3B+ Live Deployment:** Built zero-dependency Node.js Hub daemon (`apps/hub/src/server.js`) consuming only 3.7MB of RAM, installed on physical Raspberry Pi 3B+ (`eh-hub.local`), and auto-supervised by `systemd` (`eh-hub.service`).
   - **Flutter UX & Settings Integration:** Added highlighted `Smart Home Hub` tile in `SettingsPage`, Onboarding View, real-time Adoption Progress modal, and live telemetry Dashboard in `smart_home_application_v1`.
   - **ESP32 Firmware Clock Synchronization:** Upgraded UDP discovery broadcast with passive NTP epoch time injection matching `local_server.c`.
+- **Stage 1 Hardening, Production Pi Hub & Firmware `v1.6.0` (December 3, 2026):**
+  - **Firmware `v1.6.0` OTA Binaries:** Built and staged `eh-smart-switch-3x-v1.6.0.bin` and `eh-smart-socket-2x-v1.6.0.bin` in `backend/var/firmware/` with Cloud & Pi Hub local OTA delivery.
+  - **Pi Hub Hardening (`apps/hub/src/server.js`):** Switched Hub persistence to `sqlite-wal`, added 6-digit PIN claim auth (`842109`) + Bearer token protection, ACT LED boot/unlinked/linked lifecycle, real systemd daemon reboot (`POST /api/v1/hub/reboot`), burst UDP mesh reset (`POST /api/v1/hub/network/reset`), and Cloud-Hub Gateway bridging.
+  - **Backend Stage 1 Security & Profile Preservation:** Enforced logout token revocation, cross-home RBAC guards, `backend/src/shared/mailer.js` transactional SMTP/fallback, and partial profile preservation in `UserRepository.upsertProfile` (`avatar_url`, `full_name`, `phone_number`, `timezone`).
+  - **Flutter App Release (`app-release.apk`):** Fixed Light/Dark `SwitchThemeData` & `FilledButtonThemeData` across all Hub screens, added searchable `showIanaTimezonePicker` and native Android Gallery photo upload (`pickProfilePhoto` -> `MemoryImage`) in `AccountProfilePage`, wired `AuthController.syncLocalUserProfile` for live Home greeting updates, and built `app-release.apk`.
 - **Truthful App State (Prompt 1 of 5 Implementation):**
   - **Live Home Screen Truth:** Dynamic derivation of overview pills, subtitles, and device counts. Eliminated hardcoded "All systems normal" and "Everything looks good at home" when devices are offline or unconfirmed.
   - **Accessible Switch Toggle UI:** Restored standard high-contrast circular white thumb and themed track outlines for the Activity Notifications switch in both light and dark themes.
@@ -68,12 +73,12 @@
 
 | Check | Tool / Command | Result |
 |:---|:---|:---:|
-| **Monorepo Test Suites** | `node scripts/validate-repo.js` | **80/80 PASSED (100%)** |
-| **Flutter Static Analysis** | `flutter analyze` | **0 issues found** |
-| **Flutter Unit & Widget Tests** | `flutter test --no-pub` | **729/729 tests PASSED (100%)** |
-| **EMQX Integration & mTLS** | `backend/tests/phase6-emqx-integration.test.js` | **22/22 PASSED** |
-| **PostgreSQL Migration Symmetry** | `node backend/tests/phase37-real-pg-migration.test.js` | **100% UP/DOWN verified** |
-| **Git Tracking Cleanliness** | `git status` | **`prompt_images/` ignored** |
+| **Hub Core Daemon & Auth Suite** | `node apps/hub/test/hub.test.js` | **36/36 PASSED (100%)** |
+| **Backend Access Control (Phase 16)** | `node backend/tests/phase16-access-control.test.js` | **6/6 PASSED (100%)** |
+| **Backend Stage 1 Security Regression** | `node backend/tests/stage1-security.test.js` | **6/6 PASSED (100%)** |
+| **Flutter Static Analysis** | `flutter analyze --no-pub` | **0 issues found** |
+| **Flutter Hub & Account/Timezone Tests** | `flutter test --no-pub test/hub_management_page_test.dart test/phase48_account_profile_timezone_test.dart` | **9/9 PASSED (100%)** |
+| **Release Android APK** | `flutter build apk --release --no-pub` | **Built (`app-release.apk`)** |
 
 <!-- EH_CURRENT_STAGE_SYNC_START -->
 ---

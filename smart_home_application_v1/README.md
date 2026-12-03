@@ -37,6 +37,7 @@ smart_home_application_v1/
 │   │   ├── theme/               # Semantic color tokens (EhColors, SettingsColors), light/dark themes
 │   │   └── utils/               # Event classification, time formatting, validators
 │   ├── features/
+│   │   ├── account/             # Account profile, gallery photo upload, IANA timezone & sessions
 │   │   ├── auth/                # Login, session restoration, profile completion
 │   │   ├── connectivity/        # Multi-protocol connectivity & link metrics
 │   │   ├── context/             # Presence detection & home context precedence modes
@@ -44,6 +45,7 @@ smart_home_application_v1/
 │   │   ├── device_trust/        # Cryptographic trust certificates, attestation, revocation
 │   │   ├── edge_control/        # Edge execution dashboard, LAN sweeps, routine synchronization
 │   │   ├── energy/              # Energy optimization engine, tariff editor, consumption charts
+│   │   ├── hub/                 # Smart Hub setup, PIN pairing, adopted devices, routines, OTA & ops
 │   │   ├── onboarding/          # Bluetooth commissioning, QR scanning, home creation
 │   │   ├── operations/          # Operations health, diagnostics, transport telemetry
 │   │   ├── recovery/            # Disaster recovery snapshots, backup archives, restoration

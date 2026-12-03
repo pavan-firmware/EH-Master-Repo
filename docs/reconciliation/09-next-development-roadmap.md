@@ -74,17 +74,14 @@ To maintain clean Git traceability and avoid unwieldy monolithic pull requests, 
 
 ---
 
-## 4. Milestone: Phase 51 — Commercial Production Scaling & Optional Local Hub (Future Horizon)
+## 4. Milestone: Phase 51 & Stage 1 Hardening — Local Smart Hub & Production OTA (COMPLETED)
 
-**Goal**: Transition from dev-board prototypes to commercial PCB manufacturing, and implement optional local hub interoperability for cross-device edge automations.
+**Goal**: Deliver the optional Raspberry Pi Smart Hub (`apps/hub/src/server.js`) and Stage 1 production security & UX hardening.
 
-### Key Deliverables:
-1. **Custom PCB Fabrication**: Fabricate production enclosures and double-sided SMD PCBs per `docs/hardware/production-pcb-design.md`.
-2. **Silicon Security Hardening**: Enable Secure Boot v2 and AES-256 Flash Encryption via `build_production_firmware.ps1`.
-3. **Optional Local Hub Bridge**:
-   - Implement local hub runtime for Raspberry Pi / Linux edge devices per `EH_OPTIONAL_HUB_ECOSYSTEM_MASTER_SPECIFICATION.md`.
-   - Cross-device local automations (e.g., Sensor A triggers Relay B without internet or cloud).
-   - Matter & Apple HomeKit ecosystem bridging.
+### Delivered Capabilities (2026-12-03):
+1. **Raspberry Pi Smart Hub (`192.168.0.174:4216`)**: `sqlite-wal` persistence, 6-digit PIN auth, ACT LED lifecycle, Cloud-Hub Gateway, systemd reboot, burst UDP mesh reset, local SNTP (`4218`), and local OTA cache (`v1.6.0`).
+2. **Firmware `v1.6.0` OTA**: Signed dual-slot OTA binaries for `3X` switch and `2X` socket.
+3. **Stage 1 Hardening & Flutter Release APK**: Logout token revocation, RBAC guards, `mailer.js`, partial profile preservation, `showIanaTimezonePicker`, native Gallery photo picker, and Light/Dark Hub UI polish.
 
 ---
 

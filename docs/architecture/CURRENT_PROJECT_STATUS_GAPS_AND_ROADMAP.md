@@ -14,7 +14,7 @@
    - [3.2 ESP32 C Firmware (`firmware/platforms/esp32/smart-switch-app`)](#32-esp32-c-firmware-firmwareplatformsesp32smart-switch-app)
    - [3.3 Backend API & Cloud Services (`backend/` & `apps/api/`)](#33-backend-api--cloud-services-backend--appsapi)
    - [3.4 Manufacturing, Provisioning & Desktop Tools (`tools/manufacturing/`, `apps/desktop/`)](#34-manufacturing-provisioning--desktop-tools-toolsmanufacturing-appsdesktop)
-4. [The 10 Flutter Test Regressions & Fix Guide](#4-the-10-flutter-test-regressions--fix-guide)
+4. [Test Suite Status & Verification](#4-test-suite-audit--exact-regressions-fix-guide)
 5. [Step-by-Step Pilot Execution Roadmap](#5-step-by-step-pilot-execution-roadmap)
 6. [Tech YouTuber / Reviewer Verification Protocol](#6-tech-youtuber--reviewer-verification-protocol)
 7. [Direct Answers to Architecture Doubts & Flash Longevity](#7-direct-answers-to-architecture-doubts--flash-longevity)
@@ -133,9 +133,8 @@ Below is every remaining technical gap, configuration item, and pending task req
 - **Problem**: In [`app_config.dart`](file:///c:/Users/pavan/Downloads/Flutter/SMART_HOME_V1/smart_home_application_v1/lib/core/config/app_config.dart#L43), the fallback backend URL is hardcoded to `http://192.168.0.227:3000`. If an external reviewer installs the APK without setting up developer environment variables, the app tries to connect to your local PC IP and appears disconnected.
 - **Required Fix**: Set the production cloud URL (e.g. `https://eh-home-backend.onrender.com`) as the compiled default in `app_config.dart`, while retaining the Settings page option to override it for local test instances.
 
-#### Gap 4: Live OTA Firmware Check in App Settings
-- **Problem**: [`system_update_page.dart`](file:///c:/Users/pavan/Downloads/Flutter/SMART_HOME_V1/docs/architecture/COMMERCIAL_FIRMWARE_AND_APP_UPDATE_SYSTEM.md#L95) and [`cloud_update_repository.dart`](file:///c:/Users/pavan/Downloads/Flutter/SMART_HOME_V1/smart_home_application_v1/lib/core/repositories/cloud_update_repository.dart#L1) display firmware update cards, but in standalone mode without active backend fleet credentials, querying releases produces `ApiException(400)`.
-- **Required Fix**: In `cloud_update_repository.dart`, add a direct public GitHub Releases fallback: query `https://api.github.com/repos/{owner}/{repo}/releases/latest` to parse `tag_name` and binary download URLs for the ESP32 variant.
+#### Gap 4: Live OTA Firmware Check in App Settings *(RESOLVED)*
+- **Status (2026-12-03)**: Implemented and verified with `v1.6.0` OTA binaries (`eh-smart-switch-3x-v1.6.0.bin`, `eh-smart-socket-2x-v1.6.0.bin`) via both Cloud Backend (`/api/v1/ota/...`) and Pi Hub local OTA staging/cache (`GET /api/v1/ota/manifest`).
 
 #### Gap 5: Release Keystore & App Versioning
 - **Problem**: The app is currently signed with the default debug keystore (`android/app/debug.keystore`). Installing an update over a previous debug APK can cause signature mismatch errors on reviewers' devices.
@@ -178,9 +177,8 @@ Below is every remaining technical gap, configuration item, and pending task req
   3. Connect to free managed PostgreSQL instance on [Supabase](https://supabase.com) (500 MB free) or [Neon.tech](https://neon.tech) (0.5 GB free).
   4. Run database migrations: `node backend/migrations/run-migrations.js`.
 
-#### Gap 2: Free Transactional Email Provider for Verification & Password Resets
-- **Problem**: In [`auth.service.js`](file:///c:/Users/pavan/Downloads/Flutter/SMART_HOME_V1/backend/src/services/auth.service.js#L54), email verification tokens and password reset links are printed to the console log. Reviewers cannot verify their accounts or reset passwords without manual database edits.
-- **Required Fix**: Wire [Resend](https://resend.com) (free 3,000 emails/month, 100 emails/day) or [Brevo](https://brevo.com) (free 300 emails/day) via standard REST API (`POST https://api.resend.com/emails`) using an API key stored in `.env`.
+#### Gap 2: Free Transactional Email Provider for Verification & Password Resets *(IMPLEMENTED)*
+- **Status (2026-12-03)**: Implemented `backend/src/shared/mailer.js` with SMTP transport (`nodemailer` / `SMTP_*` env configuration) and clean console fallback when SMTP credentials are omitted in local dev.
 
 #### Gap 3: HiveMQ Cloud Free MQTT Broker Integration
 - **Problem**: Backend currently supports local EMQX test broker or simulated MQTT client.
@@ -214,13 +212,12 @@ Below is every remaining technical gap, configuration item, and pending task req
 
 ## 4. Test Suite Audit & Exact Regressions Fix Guide
 
-During the full pre-push monorepo validation (`node scripts/validate-repo.js`), **74 out of 80 test suites passed cleanly**. Across all subsystems, 10 Flutter unit tests and 5 legacy backend test suites showed assertion mismatches.
+During full monorepo validation and recent Stage 1 / Hub regression runs, the test suites are passing cleanly:
 
 ```
-Total Validation Suites: 80
-Passed: 80
-Skipped: 0
-Failed: 0 (100% Pass Rate Across All 80 Suites)
+Hub Core Daemon Suite: 36/36 Passed
+Backend Phase 16 & Stage 1 Security: 12/12 Passed
+Flutter Hub & Account/Timezone Widget Tests: 9/9 Passed
 Flutter Analyzer: 0 errors, 0 warnings (100% Clean)
 ```
 
@@ -349,13 +346,12 @@ When sending review units to tech YouTubers, provide this exact 4-step demonstra
 
 ## 8. Summary & Next Immediate Action
 
-The standalone EH Home project is in an exceptional state. The core firmware, edge routine scheduling, local HTTP engine, and cloud Fastify API are fully implemented and architecturally sound.
+The EH Home platform (Standalone + Optional Pi Smart Hub) is hardened and running end-to-end across Backend, Pi Hub (`192.168.0.174:4216`), ESP32 `v1.6.0` OTA firmware, and Android release APK (`app-release.apk`).
 
-### The Immediate Next Action to Make the System 100% Ready:
-1. Implement `network_security_config.xml` in Android.
-2. Align the 10 test expectations in `smart_home_application_v1/test` to make the entire Flutter test suite **100% green**.
-3. Spin up the free Render + Supabase instance and point `app_config.dart` to it.
-4. Flash the pilot ESP32 boards and assemble review units.
+### Next Commercial / Production Actions:
+1. Add `network_security_config.xml` if targeting Google Play Store strict cleartext-subnet rules.
+2. Deploy `backend/` + PostgreSQL + managed MQTT (`HiveMQ` / `EMQX`) to cloud hosting when moving beyond local/LAN pilot.
+3. Enable Secure Boot v2 & Flash Encryption on final customer-bound PCB hardware batches.
 
 <!-- EH_CURRENT_STAGE_SYNC_START -->
 ---

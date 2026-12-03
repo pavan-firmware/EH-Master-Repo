@@ -43,6 +43,12 @@ PART 15: Monorepo End-to-End Testing Suites & GitHub Actions CI/CD [COMPLETED]
 PART 16: Docker Containerization, MinIO S3 Setup & Automated Backups [COMPLETED]
    ↓
 PART 17: End-to-End System Validation & Physical Device Acceptance [COMPLETED]
+   ↓
+PHASE 50: Offline Resilience, Dark Theme Tokens & Master Flows [COMPLETED]
+   ↓
+PHASE 51: Optional Raspberry Pi Smart Hub (sqlite-wal, PIN Auth, ACT LED, Cloud-Hub Gateway) [COMPLETED]
+   ↓
+STAGE 1 HARDENING & UX: Security Hardening, ESP32 v1.6.0 OTA, Profile Photo/Timezone & Hub Theme Polish [COMPLETED]
 ```
 
 ---
