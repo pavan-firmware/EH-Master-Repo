@@ -458,6 +458,15 @@ jobs:
 
 
       # ----------------------------------------------------------
+      # 21e. Pi Hub Daemon, Hub Gateway & Stage 1 Security Suite
+      # ----------------------------------------------------------
+      - name: Run Pi Hub, Hub Gateway & Stage 1 Security Tests
+        run: |
+          node apps/hub/test/hub.test.js
+          node backend/tests/hub-gateway.test.js
+          node backend/tests/stage1-security.test.js
+
+      # ----------------------------------------------------------
       # 22. Full Monorepo Pre-Push Validation Suite
       # ----------------------------------------------------------
       - name: Run Full Monorepo Pre-Push Validation Suite

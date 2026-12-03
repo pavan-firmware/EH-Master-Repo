@@ -32,6 +32,7 @@ Lite_image_transfer/
 .directory
 tools/manufacturing/*.html
 tools/manufacturing/*.svg
+dev_qr_preview.html
 tools/manufacturing/out/
 tools/manufacturing/.local_pki/
 var/

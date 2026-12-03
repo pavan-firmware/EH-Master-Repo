@@ -7,7 +7,7 @@ import '../domain/models/hub_models.dart';
 
 abstract class HubRepository {
   Future<HubState> getHubState({String? homeId, bool allowSubnetSweep = false});
-  Future<bool> linkHub({required String hubHostname, required String homeId});
+  Future<bool> linkHub({required String hubHostname, required String homeId, String? pin});
   Future<bool> unlinkHub({required String hubHostname});
   Future<List<HubDeviceInfo>> adoptDiscoveredSwitches({
     required String hubHostname,
@@ -60,6 +60,7 @@ abstract class HubRepository {
   Future<bool> deleteCrossDeviceRule({required String hubHostname, required String ruleId});
   Future<Map<String, dynamic>?> testCrossDeviceRule({required String hubHostname, required String ruleId});
   Future<List<AutomationExecutionLog>> getExecutionLogs({required String hubHostname, int limit = 50});
+  Future<bool> clearExecutionLogs({required String hubHostname});
   Future<Map<String, dynamic>?> getHomeEnergySummary({required String hubHostname, String period = 'today'});
   Future<Map<String, dynamic>?> getDeviceEnergyHistory({required String hubHostname, required String deviceId, int channel = 1, String period = 'today'});
   Future<Map<String, dynamic>?> getDeviceSettings({required String deviceIp});
@@ -309,7 +310,7 @@ class LiveHubRepository implements HubRepository {
   }
 
   @override
-  Future<bool> linkHub({required String hubHostname, required String homeId}) async {
+  Future<bool> linkHub({required String hubHostname, required String homeId, String? pin}) async {
     for (final host in getCandidateHosts(hubHostname)) {
       try {
         final uri = Uri.parse('http://$host:4210/api/v1/hub/link');
@@ -317,10 +318,11 @@ class LiveHubRepository implements HubRepository {
         final cloudUrl = DeviceStorageService.backendUrl;
         final res = await _client.post(
           uri,
-          headers: {'Content-Type': 'application/json'},
+          headers: _headers(),
           body: jsonEncode({
             'homeId': homeId,
             'token': claimNonce,
+            if (pin != null && pin.trim().isNotEmpty) 'pin': pin.trim(),
             if (cloudUrl != null && cloudUrl.isNotEmpty) 'cloudUrl': cloudUrl,
           }),
         ).timeout(const Duration(seconds: 3));
@@ -636,6 +638,10 @@ class LiveHubRepository implements HubRepository {
         ).timeout(const Duration(seconds: 2));
         if (res.statusCode == 200) {
           final data = jsonDecode(res.body) as Map<String, dynamic>;
+          final issuedToken = (data['hubAccessToken'] ?? data['accessToken'])?.toString();
+          if (data['verified'] == true && issuedToken != null && issuedToken.isNotEmpty) {
+            await DeviceStorageService.setPersistedHubToken(issuedToken);
+          }
           return data['verified'] == true;
         }
       } catch (_) {}
@@ -736,6 +742,44 @@ class LiveHubRepository implements HubRepository {
     return false;
   }
 
+  /// Downloads a firmware binary from backend/cloud URL and stages it onto the Pi Hub LAN cache.
+  Future<String?> stageFirmwareFromUrl({
+    required String hubHostname,
+    required String model,
+    required String version,
+    required String downloadUrl,
+    String? sha256,
+  }) async {
+    final token = DeviceStorageService.persistedHubToken;
+    if (token == null || token.isEmpty) return null;
+    try {
+      final binRes = await _client.get(Uri.parse(downloadUrl)).timeout(const Duration(seconds: 15));
+      if (binRes.statusCode != 200 || binRes.bodyBytes.isEmpty) return null;
+      final b64 = base64Encode(binRes.bodyBytes);
+      final filename = '$model-$version.bin';
+      for (final host in getCandidateHosts(hubHostname)) {
+        try {
+          final uri = Uri.parse('http://$host:4210/api/v1/ota/stage');
+          final res = await _client.post(
+            uri,
+            headers: _headers(),
+            body: jsonEncode({
+              'model': model,
+              'version': version,
+              'filename': filename,
+              'base64Data': b64,
+              if (sha256 != null && sha256.isNotEmpty) 'sha256': sha256,
+            }),
+          ).timeout(const Duration(seconds: 15));
+          if (res.statusCode == 200) {
+            return 'http://$host:4210/api/v1/ota/firmware/$filename';
+          }
+        } catch (_) {}
+      }
+    } catch (_) {}
+    return null;
+  }
+
   @override
   Future<List<CrossDeviceRule>> getCrossDeviceRules({required String hubHostname}) async {
     for (final host in getCandidateHosts(hubHostname)) {
@@ -808,6 +852,18 @@ class LiveHubRepository implements HubRepository {
       } catch (_) {}
     }
     return const [];
+  }
+
+  @override
+  Future<bool> clearExecutionLogs({required String hubHostname}) async {
+    for (final host in getCandidateHosts(hubHostname)) {
+      try {
+        final uri = Uri.parse('http://$host:4210/api/v1/rules/logs');
+        final res = await _client.delete(uri, headers: _headers()).timeout(const Duration(seconds: 2));
+        if (res.statusCode == 200) return true;
+      } catch (_) {}
+    }
+    return false;
   }
 
   @override

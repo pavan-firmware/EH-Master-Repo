@@ -311,7 +311,6 @@ class HubUiHelpers {
                     title: const Text('Child Lock (Physical Touch)'),
                     subtitle: const Text('Locks wall touch while Hub/App remain active'),
                     value: childLock,
-                    activeThumbColor: tokens.bluePrimary,
                     onChanged: (v) => setModalState(() => childLock = v),
                   ),
                   const SizedBox(height: 16),

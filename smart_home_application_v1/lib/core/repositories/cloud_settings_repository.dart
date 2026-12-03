@@ -368,8 +368,18 @@ class CloudSettingsRepository implements SettingsRepository {
 
   @override
   Future<SettingsOperationResult> resendInvitation(String invitationId) async {
-    // Backend creates invitations which can be reinvited
-    return SettingsOperationResult.success;
+    final homeId = await _resolveHomeId();
+    if (homeId == null || homeId.isEmpty) return SettingsOperationResult.failed;
+    try {
+      await _apiClient.post('/api/v1/homes/$homeId/invitations/$invitationId/resend');
+      return SettingsOperationResult.success;
+    } on ApiException catch (e) {
+      if (e.statusCode == 403 || e.statusCode == 401) return SettingsOperationResult.unauthorized;
+      if (e.statusCode == 404) return SettingsOperationResult.unavailable;
+      return SettingsOperationResult.failed;
+    } catch (_) {
+      return SettingsOperationResult.failed;
+    }
   }
 
   @override

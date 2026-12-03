@@ -15,7 +15,15 @@ const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 
-function resolveFirmwareDir() {
+function resolveFirmwareDir(overrideDir = null) {
+  if (overrideDir) {
+    try { fs.mkdirSync(overrideDir, { recursive: true }); } catch (_) {}
+    return overrideDir;
+  }
+  if (process.env.EH_FIRMWARE_DIR) {
+    try { fs.mkdirSync(process.env.EH_FIRMWARE_DIR, { recursive: true }); } catch (_) {}
+    return process.env.EH_FIRMWARE_DIR;
+  }
   const candidates = [
     path.resolve(process.cwd(), 'backend/var/firmware'),
     path.resolve(process.cwd(), 'var/firmware'),
@@ -32,6 +40,7 @@ function resolveFirmwareDir() {
 
 class OtaService {
   constructor(options = {}) {
+    this.firmwareDir = options.firmwareDir || null;
     this.firmwareRepo = options.firmwareRepo || null;
     this.operationRepo = options.operationRepo || null;
     this.rolloutRepo = options.rolloutRepo || null;
@@ -52,7 +61,7 @@ class OtaService {
 
   _loadPersistentReleases() {
     try {
-      const fwDir = resolveFirmwareDir();
+      const fwDir = resolveFirmwareDir(this.firmwareDir);
       const manifestFile = path.join(fwDir, 'releases.json');
       if (fs.existsSync(manifestFile)) {
         const raw = fs.readFileSync(manifestFile, 'utf8');
@@ -109,7 +118,7 @@ class OtaService {
 
   _savePersistentReleases() {
     try {
-      const fwDir = resolveFirmwareDir();
+      const fwDir = resolveFirmwareDir(this.firmwareDir);
       const manifestFile = path.join(fwDir, 'releases.json');
       const list = Array.from(this.releases.values());
       fs.writeFileSync(manifestFile, JSON.stringify(list, null, 2), 'utf8');

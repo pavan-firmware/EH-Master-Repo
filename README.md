@@ -62,6 +62,7 @@ SMART_HOME_V1/
 | **Phases 47–48** | ESP32 Hardware Integration & RBAC | Physical ESP32 target verification, non-EM/EM switch variants, home ownership & membership RBAC (`OWNER`, `ADMIN`, `MEMBER`, `GUEST`). | ✅ Complete |
 | **Phase 49** | Edge Routine Engine & Zero-Touch LAN | FreeRTOS on-chip timer routine engine, zero-touch UDP LAN switchover, dual-scan factory packing station, Windows PDF printing subsystem. | ✅ Complete |
 | **Phase 50** | Resilience, Dark Theme & Master Flows | Offline stale-while-revalidate, dark-theme contrast tokens, routine notification filtering, truthful MQTT standby reporting, home owner admin access control. | ✅ Complete |
+| **Phase 51+** | Smart Hub, Stage 1 Hardening & Release v1.6.0 | Raspberry Pi Hub (`sqlite-wal`, PIN auth, ACT LED lifecycle, Cloud-Hub gateway, systemd reboot, UDP mesh reset, local OTA cache), Stage 1 security hardening, ESP32 `v1.6.0` OTA, Flutter gallery photo upload & IANA timezone picker. | ✅ Complete |
 
 ---
 
@@ -183,7 +184,7 @@ In production, strict pre-flight validation is enforced (`throwOnFailure: true`)
 ---
 
 #### Tier 3: Local Smart Hub Backend (`apps/hub/src/server.js`)
-The edge coordinator daemon that runs inside the home on the **Raspberry Pi 3B+** (`192.168.0.174`). It handles 100% offline rule evaluation, zero-touch LAN device discovery, local SNTP timekeeping (UDP port 123/4218), and high-speed LAN OTA firmware delivery.
+The edge coordinator daemon that runs inside the home on the **Raspberry Pi 3B+** (`192.168.0.174` / `eh-hub.local`). It handles 100% offline rule evaluation, zero-touch LAN device discovery (UDP `4210`), local SNTP timekeeping (UDP `4218`), PIN pairing & Bearer auth, ACT LED lifecycle telemetry, Cloud-Hub gateway bridging, and high-speed LAN OTA firmware delivery (`v1.6.0`).
 
 ##### Production Mode on Physical Raspberry Pi (systemd daemon):
 The Raspberry Pi manages this daemon automatically as a background service (`eh-hub.service`):
@@ -206,9 +207,9 @@ journalctl -u eh-hub -f --no-pager
 # From repository root:
 node apps/hub/src/server.js
 ```
-*Default URL:* `http://localhost:4210` (or `http://192.168.0.174:4210` on physical Pi)  
-*Storage Engine:* Embedded `atomic-wal` in `data/` (zero external database required)  
-*Health Check:* `curl http://localhost:4210/api/v1/hub/info`
+*Default URL:* `http://localhost:4216` (or `http://192.168.0.174:4216` on physical Pi; UDP discovery on `4210`)  
+*Storage Engine:* Embedded `sqlite-wal` (zero external database required)  
+*Health Check:* `curl http://localhost:4216/api/v1/hub/info`
 
 ---
 
@@ -304,3 +305,15 @@ The monorepo includes an automated pre-push gate (`scripts/validate-repo.js`) ex
 - **Zero Committed Secrets:** All certificates (`.pem`, `.crt`), keys (`.key`), and tokens are injected via environment variables or generated ephemerally during manufacturing bench flows.
 - **Strict Lint & Contract Guard:** Any modification to schemas in `packages/contracts/` must pass Draft-07 validation and maintain bidirectional compatibility across mobile, backend, and firmware.
 - **Git Housekeeping:** Test assets and scratch images (`prompt_images/`) are explicitly excluded from repository history via `.gitignore`.
+
+<!-- EH_CURRENT_STAGE_SYNC_START -->
+---
+
+## Current Repository Stage (2026-12-03)
+
+- **Active Branch:** `feat/stage1-hardening-and-ux` (based on `main` `2dada88`)
+- **Pi Smart Hub (`apps/hub/src/server.js`):** Deployed on Raspberry Pi (`192.168.0.174:4216`, UDP discovery `4210`, local SNTP `4218`) with `sqlite-wal` storage, PIN pairing & Bearer auth, ACT LED boot/unlinked/linked lifecycle, systemd reboot (`POST /api/v1/hub/reboot`), burst mesh reset (`POST /api/v1/hub/network/reset`), Cloud-Hub Gateway, and local OTA cache (`v1.6.0`).
+- **ESP32 Firmware (`firmware/platforms/esp32/smart-switch-app`):** `v1.6.0` signed dual-slot OTA binaries (`eh-smart-switch-3x-v1.6.0.bin`, `eh-smart-socket-2x-v1.6.0.bin`), FreeRTOS on-chip Edge Routine Engine (16 routines + 3 P2P rules), LAN HTTP/UDP control, and mTLS MQTT.
+- **Backend (`backend/`):** Stage 1 security hardening (token revocation on logout, RBAC tenant isolation, `mailer.js` SMTP/fallback, partial profile preservation in `UserRepository.upsertProfile`).
+- **Flutter App (`smart_home_application_v1`):** Android release APK (`app-release.apk`), Light/Dark themed Hub Management nested screens, searchable `showIanaTimezonePicker`, native Gallery photo upload (`pickProfilePhoto` -> `MemoryImage`), and live `AuthController` greeting sync.
+<!-- EH_CURRENT_STAGE_SYNC_END -->

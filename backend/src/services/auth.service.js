@@ -8,6 +8,7 @@
  */
 
 const crypto = require('crypto');
+const mailer = require('../shared/mailer');
 // Generate default ephemeral RSA 2048 keypair for local development / testing
 let devKeyPair = null;
 function getDevKeyPair() {
@@ -56,6 +57,9 @@ class AuthService {
     this.refreshTokenRepo = refreshTokenRepo;
     this.accessTtlSeconds = accessTtlSeconds;
     this.refreshTtlDays = refreshTtlDays;
+    this._revokedJtis = new Map(); // jti -> expSec
+    this._userRevokedBeforeSec = new Map(); // userId -> epochSec
+    this._resetTokens = new Map(); // normalizedEmail -> { codeHash, expiresAtMs, attempts }
 
     if (privateKey && publicKey) {
       this.privateKey = privateKey;
@@ -95,6 +99,7 @@ class AuthService {
     const nowSec = Math.floor(Date.now() / 1000);
     const header = { alg: 'RS256', typ: 'JWT' };
     const payload = {
+      jti: generateUuid(),
       sub: user.id,
       email: user.email,
       role: user.role || 'USER',
@@ -160,6 +165,14 @@ class AuthService {
 
     if (!isValid) {
       throw new Error('Invalid signature');
+    }
+
+    if (payload.jti && this._revokedJtis.has(payload.jti)) {
+      throw new Error('Token revoked');
+    }
+    const revokedBefore = this._userRevokedBeforeSec.get(payload.sub);
+    if (revokedBefore && payload.iat && payload.iat < revokedBefore) {
+      throw new Error('Token superseded');
     }
 
     return payload;
@@ -244,9 +257,10 @@ class AuthService {
     }
 
     const normalizedEmail = email.toLowerCase().trim();
+    const allowDevBypass = process.env.NODE_ENV !== 'production' && process.env.EH_ALLOW_DEV_LOGIN_BYPASS === 'true';
     let user = await this.userRepo.findByEmail(normalizedEmail);
     if (!user) {
-      if (process.env.NODE_ENV !== 'production') {
+      if (allowDevBypass) {
         const userId = generateUuid();
         user = await this.userRepo.createUser({
           id: userId,
@@ -262,7 +276,7 @@ class AuthService {
     }
 
     let isValid = this.verifyPassword(password, user.password_hash);
-    if (!isValid && process.env.NODE_ENV !== 'production') {
+    if (!isValid && allowDevBypass) {
       const commonDevPasswords = ['Password123!', 'password123', '12345678', '123456', 'admin123', 'pavan123'];
       if (commonDevPasswords.includes(password)) {
         isValid = true;
@@ -383,7 +397,27 @@ class AuthService {
     };
   }
 
-  async logout({ refreshToken }) {
+  revokeAccessToken(accessToken) {
+    if (!accessToken || typeof accessToken !== 'string') return;
+    try {
+      const payload = this.verifyAccessToken(accessToken);
+      if (payload.jti) {
+        const nowSec = Math.floor(Date.now() / 1000);
+        this._revokedJtis.set(payload.jti, payload.exp || nowSec + this.accessTtlSeconds);
+        // Prune expired jtis
+        if (this._revokedJtis.size > 5000) {
+          for (const [j, exp] of this._revokedJtis.entries()) {
+            if (exp < nowSec) this._revokedJtis.delete(j);
+          }
+        }
+      }
+    } catch (_) {}
+  }
+
+  async logout({ refreshToken, accessToken = null }) {
+    if (accessToken) {
+      this.revokeAccessToken(accessToken);
+    }
     if (!refreshToken || typeof refreshToken !== 'string') {
       return true;
     }
@@ -393,6 +427,86 @@ class AuthService {
       await this.refreshTokenRepo.deleteToken(tokenRecord.id);
     }
     return true;
+  }
+
+  async requestPasswordReset({ email }) {
+    if (!email || typeof email !== 'string' || !email.includes('@')) {
+      throw new Error('Valid email is required');
+    }
+    const normalizedEmail = email.toLowerCase().trim();
+    const user = await this.userRepo.findByEmail(normalizedEmail);
+    if (!user) {
+      // Never enumerate registered emails in response
+      return {
+        success: true,
+        emailSent: false,
+        message: 'If an account matches this email, a reset code has been generated.'
+      };
+    }
+
+    const code = String(crypto.randomInt(100000, 1000000));
+    const codeHash = this.hashRefreshToken(`${normalizedEmail}:${code}`);
+    this._resetTokens.set(normalizedEmail, {
+      codeHash,
+      expiresAtMs: Date.now() + 15 * 60 * 1000,
+      attempts: 0
+    });
+
+    const mailRes = await mailer.sendMail({
+      to: normalizedEmail,
+      subject: 'EH Home Password Reset Code',
+      text: `Your EH Home password reset code is: ${code}\n\nThis code expires in 15 minutes.`
+    });
+
+    return {
+      success: true,
+      emailSent: mailRes.sent === true,
+      message: mailRes.sent
+        ? 'A 6-digit password reset code has been sent to your email.'
+        : 'Password reset requested. Configure SMTP env vars for automatic email delivery.'
+    };
+  }
+
+  async resetPassword({ email, code, newPassword }) {
+    if (!email || !code || !newPassword) {
+      throw new Error('Email, reset code, and new password are required');
+    }
+    if (typeof newPassword !== 'string' || newPassword.length < 8) {
+      throw new Error('New password must be at least 8 characters long');
+    }
+
+    const normalizedEmail = email.toLowerCase().trim();
+    const entry = this._resetTokens.get(normalizedEmail);
+    if (!entry || entry.expiresAtMs < Date.now()) {
+      this._resetTokens.delete(normalizedEmail);
+      throw new Error('Invalid or expired reset code');
+    }
+    if (entry.attempts >= 5) {
+      this._resetTokens.delete(normalizedEmail);
+      throw new Error('Too many failed reset attempts');
+    }
+
+    const candidateHash = this.hashRefreshToken(`${normalizedEmail}:${String(code).trim()}`);
+    if (candidateHash !== entry.codeHash) {
+      entry.attempts += 1;
+      throw new Error('Invalid or expired reset code');
+    }
+
+    const user = await this.userRepo.findByEmail(normalizedEmail);
+    if (!user) {
+      this._resetTokens.delete(normalizedEmail);
+      throw new Error('User not found');
+    }
+
+    const newHash = this.hashPassword(newPassword);
+    await this.userRepo.updatePassword(user.id, newHash);
+    this._resetTokens.delete(normalizedEmail);
+    this._userRevokedBeforeSec.set(user.id, Math.floor(Date.now() / 1000) + 1);
+    if (this.refreshTokenRepo && typeof this.refreshTokenRepo.revokeAllExcept === 'function') {
+      await this.refreshTokenRepo.revokeAllExcept(user.id, null);
+    }
+
+    return { success: true, message: 'Password has been reset successfully' };
   }
 
   async getProfile(userId) {
@@ -481,6 +595,7 @@ class AuthService {
     }
 
     await this.userRepo.deleteUser(userId);
+    this._userRevokedBeforeSec.set(userId, Math.floor(Date.now() / 1000) + 1);
     return { success: true, message: 'Account deleted successfully' };
   }
 }

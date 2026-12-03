@@ -32,3 +32,7 @@ If applicable, add logs or screenshots to help explain your problem.
 - OS: [e.g. Ubuntu, Windows, macOS]
 - Node version: [e.g. 20.x]
 - Flutter version: [e.g. 3.12.x]
+
+<!-- EH_CURRENT_STAGE_SYNC_START -->
+<!-- EH Home Repo Stage Sync (2026-12-03): Branch feat/stage1-hardening-and-ux | Pi Hub sqlite-wal + PIN + LED + v1.6.0 OTA | Stage 1 Backend Hardening | Flutter Release APK -->
+<!-- EH_CURRENT_STAGE_SYNC_END -->

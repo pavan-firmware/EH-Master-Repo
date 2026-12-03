@@ -22,8 +22,10 @@ class HomeDeviceApiRouter {
     try {
       // 1. Homes Collection
       if (method === 'GET' && path === '/api/v1/homes') {
-        const userId = actorUserId || 'usr_owner_1';
-        const homes = await this.homeService.listHomesForUser(userId);
+        if (!actorUserId) {
+          return { status: 401, body: { success: false, error: 'Authentication required' } };
+        }
+        const homes = await this.homeService.listHomesForUser(actorUserId);
         const enriched = homes.map(h => ({
           ...h,
           permissions: this.homeAuthService ? this.homeAuthService.getPermissionsForRole(h.role) : null
@@ -166,6 +168,14 @@ class HomeDeviceApiRouter {
           });
           return { status: 201, body: { success: true, data: invite } };
         }
+      }
+
+      const resendInviteMatch = path.match(/^\/api\/v1\/homes\/([^\/]+)\/invitations\/([^\/]+)\/resend$/);
+      if (method === 'POST' && resendInviteMatch && this.invitationService) {
+        const homeId = resendInviteMatch[1];
+        const inviteId = resendInviteMatch[2];
+        const resent = await this.invitationService.resendInvitation({ homeId, inviteId, actorUserId });
+        return { status: 200, body: { success: true, data: resent } };
       }
 
       const revokeInviteMatch = path.match(/^\/api\/v1\/homes\/([^\/]+)\/invitations\/([^\/]+)$/);

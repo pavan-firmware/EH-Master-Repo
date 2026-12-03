@@ -283,7 +283,7 @@ async function runPhase4Tests() {
 
   // 7. API Router Integration & Endpoints
   console.log('\n7. Phase 4 API Router Endpoints:');
-  const resHomes = await apiRouter.handle('GET', '/api/v1/homes');
+  const resHomes = await apiRouter.handle('GET', '/api/v1/homes', {}, { userId: 'usr_owner_1' });
   assert('GET /api/v1/homes returns 200 with home list', resHomes.status === 200 && resHomes.body.data.length >= 1);
 
   const resMembers = await apiRouter.handle('GET', '/api/v1/homes/home_main/members');

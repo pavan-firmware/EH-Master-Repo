@@ -1,14 +1,21 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../../../core/models/access_control_models.dart';
 import '../../../core/repositories/account_home_repository.dart';
+import '../../../core/theme/app_theme.dart';
+import '../../../core/utils/iana_timezones.dart';
+import '../../auth/auth_controller.dart';
 
 class AccountProfilePage extends StatefulWidget {
   const AccountProfilePage({
     super.key,
     required this.repository,
+    this.authController,
   });
 
   final AccountHomeRepository repository;
+  final AuthController? authController;
 
   @override
   State<AccountProfilePage> createState() => _AccountProfilePageState();
@@ -52,54 +59,177 @@ class _AccountProfilePageState extends State<AccountProfilePage> {
     }
   }
 
+  static const MethodChannel _systemChannel = MethodChannel('eh_home/system_ble');
+
+  ImageProvider<Object>? _buildAvatarImageProvider(String? avatarUrl) {
+    if (avatarUrl == null || avatarUrl.trim().isEmpty) return null;
+    final trimmed = avatarUrl.trim();
+    if (trimmed.startsWith('data:image/')) {
+      final commaIdx = trimmed.indexOf(',');
+      if (commaIdx > 0 && commaIdx + 1 < trimmed.length) {
+        try {
+          final bytes = base64Decode(trimmed.substring(commaIdx + 1));
+          return MemoryImage(bytes);
+        } catch (_) {
+          return null;
+        }
+      }
+      return null;
+    }
+    return NetworkImage(trimmed);
+  }
+
   Future<void> _showEditProfileDialog() async {
     if (_profile == null) return;
     final nameCtrl = TextEditingController(text: _profile!.fullName ?? '');
     final phoneCtrl = TextEditingController(text: _profile!.phoneNumber ?? '');
-    final timezoneCtrl = TextEditingController(text: _profile!.timezone);
+    String selectedTimezone = _profile!.timezone.trim().isNotEmpty
+        ? _profile!.timezone.trim()
+        : 'UTC';
 
     final saved = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Edit Profile'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              controller: nameCtrl,
-              decoration: const InputDecoration(labelText: 'Full Name'),
+      builder: (ctx) {
+        final tokens = ctx.ehColors;
+        return StatefulBuilder(
+          builder: (ctx, setDialogState) => AlertDialog(
+            backgroundColor: tokens.surfaceCard,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+            titlePadding: const EdgeInsets.fromLTRB(24, 22, 24, 8),
+            contentPadding: const EdgeInsets.fromLTRB(24, 12, 24, 16),
+            actionsPadding: const EdgeInsets.fromLTRB(24, 0, 24, 18),
+            title: Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: tokens.iconBgBlue,
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Icon(Icons.person_outline_rounded, color: tokens.bluePrimary, size: 20),
+                ),
+                const SizedBox(width: 12),
+                Text(
+                  'Edit Profile',
+                  style: TextStyle(color: tokens.textPrimary, fontWeight: FontWeight.w800, fontSize: 18),
+                ),
+              ],
             ),
-            const SizedBox(height: 8),
-            TextField(
-              controller: phoneCtrl,
-              decoration: const InputDecoration(labelText: 'Phone Number'),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                    decoration: BoxDecoration(
+                      color: tokens.surfaceElevated,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: tokens.borderSubtle),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(Icons.email_outlined, size: 18, color: tokens.textSecondary),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text('Account Email', style: TextStyle(fontSize: 11, color: tokens.textTertiary)),
+                              Text(
+                                _profile!.email,
+                                style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: tokens.textPrimary),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  TextField(
+                    controller: nameCtrl,
+                    style: TextStyle(color: tokens.textPrimary),
+                    decoration: InputDecoration(
+                      labelText: 'Full Name',
+                      prefixIcon: const Icon(Icons.badge_outlined, size: 20),
+                      filled: true,
+                      fillColor: tokens.surfaceElevated,
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  TextField(
+                    controller: phoneCtrl,
+                    keyboardType: TextInputType.phone,
+                    style: TextStyle(color: tokens.textPrimary),
+                    decoration: InputDecoration(
+                      labelText: 'Phone Number',
+                      hintText: '+91 98765 43210',
+                      prefixIcon: const Icon(Icons.phone_outlined, size: 20),
+                      filled: true,
+                      fillColor: tokens.surfaceElevated,
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  InkWell(
+                    borderRadius: BorderRadius.circular(14),
+                    onTap: () async {
+                      final picked = await showIanaTimezonePicker(
+                        ctx,
+                        initialValue: selectedTimezone,
+                      );
+                      if (picked != null && picked.isNotEmpty) {
+                        setDialogState(() => selectedTimezone = picked);
+                      }
+                    },
+                    child: InputDecorator(
+                      decoration: InputDecoration(
+                        labelText: 'Timezone',
+                        prefixIcon: const Icon(Icons.public_rounded, size: 20),
+                        suffixIcon: const Icon(Icons.keyboard_arrow_down_rounded),
+                        filled: true,
+                        fillColor: tokens.surfaceElevated,
+                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
+                      ),
+                      child: Text(
+                        selectedTimezone,
+                        style: TextStyle(color: tokens.textPrimary, fontSize: 14.5),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
             ),
-            const SizedBox(height: 8),
-            TextField(
-              controller: timezoneCtrl,
-              decoration: const InputDecoration(labelText: 'Timezone (e.g. UTC, America/New_York)'),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-          ElevatedButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Save'),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+              FilledButton(
+                onPressed: () => Navigator.pop(ctx, true),
+                child: const Text('Save Changes'),
+              ),
+            ],
           ),
-        ],
-      ),
+        );
+      },
     );
 
     if (saved == true) {
       try {
+        final nextName = nameCtrl.text.trim().isNotEmpty
+            ? nameCtrl.text.trim()
+            : _profile!.fullName;
+        final nextPhone = phoneCtrl.text.trim().isNotEmpty
+            ? phoneCtrl.text.trim()
+            : _profile!.phoneNumber;
         final updated = await widget.repository.updateAccountProfile(
-          fullName: nameCtrl.text.trim().isEmpty ? null : nameCtrl.text.trim(),
-          phoneNumber: phoneCtrl.text.trim().isEmpty ? null : phoneCtrl.text.trim(),
-          timezone: timezoneCtrl.text.trim().isEmpty ? 'UTC' : timezoneCtrl.text.trim(),
+          fullName: nextName,
+          phoneNumber: nextPhone,
+          timezone: selectedTimezone,
         );
-        setState(() => _profile = updated);
+        await widget.authController?.syncLocalUserProfile(fullName: updated.fullName);
         if (mounted) {
+          setState(() => _profile = updated);
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(content: Text('Profile updated successfully')),
           );
@@ -122,7 +252,10 @@ class _AccountProfilePageState extends State<AccountProfilePage> {
       {'name': 'Minimalist', 'val': 'https://api.dicebear.com/7.x/shapes/png?seed=Minimalist'},
     ];
 
-    final customUrlCtrl = TextEditingController(text: _profile?.avatarUrl ?? '');
+    final existingUrl = _profile?.avatarUrl ?? '';
+    final customUrlCtrl = TextEditingController(
+      text: existingUrl.startsWith('data:image/') ? '' : existingUrl,
+    );
 
     final selected = await showModalBottomSheet<String>(
       context: context,
@@ -136,8 +269,30 @@ class _AccountProfilePageState extends State<AccountProfilePage> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               const Text('Change Profile Picture / Avatar', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+              const SizedBox(height: 14),
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  onPressed: () async {
+                    try {
+                      final dataUrl = await _systemChannel.invokeMethod<String>('pickProfilePhoto');
+                      if (dataUrl != null && dataUrl.isNotEmpty && bCtx.mounted) {
+                        Navigator.pop(bCtx, dataUrl);
+                      }
+                    } catch (e) {
+                      if (bCtx.mounted) {
+                        ScaffoldMessenger.of(bCtx).showSnackBar(
+                          SnackBar(content: Text('Could not pick photo: $e')),
+                        );
+                      }
+                    }
+                  },
+                  icon: const Icon(Icons.photo_library_outlined),
+                  label: const Text('Upload Photo from Gallery'),
+                ),
+              ),
               const SizedBox(height: 16),
-              const Text('Choose an avatar preset:'),
+              const Text('Or choose an avatar preset:'),
               const SizedBox(height: 12),
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceAround,
@@ -187,8 +342,9 @@ class _AccountProfilePageState extends State<AccountProfilePage> {
         final updated = await widget.repository.updateAccountProfile(
           avatarUrl: selected,
         );
-        setState(() => _profile = updated);
+        await widget.authController?.syncLocalUserProfile(fullName: updated.fullName);
         if (mounted) {
+          setState(() => _profile = updated);
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(content: Text('Profile picture updated successfully.')),
           );
@@ -209,32 +365,70 @@ class _AccountProfilePageState extends State<AccountProfilePage> {
 
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Change Password'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              controller: oldCtrl,
-              obscureText: true,
-              decoration: const InputDecoration(labelText: 'Current Password'),
-            ),
-            const SizedBox(height: 8),
-            TextField(
-              controller: newCtrl,
-              obscureText: true,
-              decoration: const InputDecoration(labelText: 'New Password (min 8 chars)'),
+      builder: (ctx) {
+        final tokens = ctx.ehColors;
+        return AlertDialog(
+          backgroundColor: tokens.surfaceCard,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+          titlePadding: const EdgeInsets.fromLTRB(24, 22, 24, 8),
+          contentPadding: const EdgeInsets.fromLTRB(24, 12, 24, 16),
+          actionsPadding: const EdgeInsets.fromLTRB(24, 0, 24, 18),
+          title: Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: tokens.iconBgBlue,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Icon(Icons.lock_reset_rounded, color: tokens.bluePrimary, size: 20),
+              ),
+              const SizedBox(width: 12),
+              Text(
+                'Change Password',
+                style: TextStyle(color: tokens.textPrimary, fontWeight: FontWeight.w800, fontSize: 18),
+              ),
+            ],
+          ),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: oldCtrl,
+                obscureText: true,
+                style: TextStyle(color: tokens.textPrimary),
+                decoration: InputDecoration(
+                  labelText: 'Current Password',
+                  prefixIcon: const Icon(Icons.lock_outline_rounded, size: 20),
+                  filled: true,
+                  fillColor: tokens.surfaceElevated,
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
+                ),
+              ),
+              const SizedBox(height: 16),
+              TextField(
+                controller: newCtrl,
+                obscureText: true,
+                style: TextStyle(color: tokens.textPrimary),
+                decoration: InputDecoration(
+                  labelText: 'New Password (min 8 chars)',
+                  prefixIcon: const Icon(Icons.vpn_key_outlined, size: 20),
+                  filled: true,
+                  fillColor: tokens.surfaceElevated,
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Update Password'),
             ),
           ],
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-          ElevatedButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Change'),
-          ),
-        ],
-      ),
+        );
+      },
     );
 
     if (confirmed == true) {
@@ -279,14 +473,39 @@ class _AccountProfilePageState extends State<AccountProfilePage> {
     }
   }
 
+  Future<void> _revokeOtherSessions() async {
+    if (_sessions.length <= 1) return;
+    final toRevoke = _sessions.skip(1).toList();
+    for (final s in toRevoke) {
+      try {
+        await widget.repository.revokeSession(s.id);
+      } catch (_) {}
+    }
+    if (mounted) {
+      await _loadData();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Revoked ${toRevoke.length} older session(s)')),
+        );
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
+    final tokens = context.ehColors;
     return Scaffold(
+      backgroundColor: tokens.bgApp,
       appBar: AppBar(
-        title: const Text('Account & Security'),
+        backgroundColor: tokens.bgApp,
+        elevation: 0,
+        title: Text(
+          'Account & Security',
+          style: TextStyle(color: tokens.textPrimary, fontWeight: FontWeight.w800, fontSize: 18),
+        ),
         actions: [
           IconButton(
-            icon: const Icon(Icons.refresh),
+            icon: Icon(Icons.refresh_rounded, color: tokens.headerAction),
             onPressed: _loadData,
           ),
         ],
@@ -295,129 +514,197 @@ class _AccountProfilePageState extends State<AccountProfilePage> {
           ? const Center(child: CircularProgressIndicator())
           : _errorMessage != null
               ? Center(
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Text('Error: $_errorMessage', style: const TextStyle(color: Colors.red)),
-                      const SizedBox(height: 12),
-                      ElevatedButton(onPressed: _loadData, child: const Text('Retry')),
-                    ],
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(Icons.cloud_off_rounded, size: 42, color: tokens.textTertiary),
+                        const SizedBox(height: 12),
+                        Text('Error: $_errorMessage', textAlign: TextAlign.center, style: TextStyle(color: const Color(0xFFEF4444))),
+                        const SizedBox(height: 16),
+                        FilledButton.icon(onPressed: _loadData, icon: const Icon(Icons.refresh_rounded), label: const Text('Retry')),
+                      ],
+                    ),
                   ),
                 )
               : ListView(
-                  padding: const EdgeInsets.all(16),
+                  padding: const EdgeInsets.fromLTRB(18, 12, 18, 32),
                   children: [
                     // Profile Header Card
-                    Card(
-                      elevation: 2,
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                      child: Padding(
-                        padding: const EdgeInsets.all(16),
-                        child: Row(
-                          children: [
-                            Stack(
-                              children: [
-                                CircleAvatar(
-                                  radius: 32,
-                                  backgroundColor: Theme.of(context).colorScheme.primaryContainer,
-                                  backgroundImage: (_profile?.avatarUrl != null && _profile!.avatarUrl!.isNotEmpty)
-                                      ? NetworkImage(_profile!.avatarUrl!)
-                                      : null,
-                                  child: (_profile?.avatarUrl == null || _profile!.avatarUrl!.isEmpty)
-                                      ? Text(
-                                          (_profile?.fullName ?? _profile?.email ?? 'U')[0].toUpperCase(),
-                                          style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold),
-                                        )
-                                      : null,
-                                ),
-                                Positioned(
-                                  right: 0,
-                                  bottom: 0,
-                                  child: GestureDetector(
-                                    onTap: _showAvatarPickerDialog,
-                                    child: Container(
-                                      padding: const EdgeInsets.all(4),
-                                      decoration: BoxDecoration(
-                                        color: Theme.of(context).colorScheme.primary,
-                                        shape: BoxShape.circle,
-                                      ),
-                                      child: const Icon(Icons.camera_alt_rounded, size: 14, color: Colors.white),
+                    Container(
+                      padding: const EdgeInsets.all(20),
+                      decoration: BoxDecoration(
+                        color: tokens.surfaceCard,
+                        borderRadius: BorderRadius.circular(20),
+                        border: Border.all(color: tokens.borderSubtle),
+                      ),
+                      child: Row(
+                        children: [
+                          Stack(
+                            children: [
+                              CircleAvatar(
+                                radius: 34,
+                                backgroundColor: tokens.iconBgBlue,
+                                backgroundImage: _buildAvatarImageProvider(_profile?.avatarUrl),
+                                child: _buildAvatarImageProvider(_profile?.avatarUrl) == null
+                                    ? Text(
+                                        (_profile?.fullName?.isNotEmpty == true
+                                                ? _profile!.fullName!
+                                                : _profile?.email ?? 'U')[0]
+                                            .toUpperCase(),
+                                        style: TextStyle(fontSize: 24, fontWeight: FontWeight.w800, color: tokens.bluePrimary),
+                                      )
+                                    : null,
+                              ),
+                              Positioned(
+                                right: 0,
+                                bottom: 0,
+                                child: GestureDetector(
+                                  onTap: _showAvatarPickerDialog,
+                                  child: Container(
+                                    padding: const EdgeInsets.all(5),
+                                    decoration: BoxDecoration(
+                                      color: tokens.bluePrimary,
+                                      shape: BoxShape.circle,
+                                      border: Border.all(color: tokens.surfaceCard, width: 2),
                                     ),
+                                    child: const Icon(Icons.camera_alt_rounded, size: 13, color: Colors.white),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(width: 16),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  _profile?.fullName ?? 'Unnamed User',
+                                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: tokens.textPrimary),
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  _profile?.email ?? '',
+                                  style: TextStyle(fontSize: 13, color: tokens.textSecondary),
+                                ),
+                                const SizedBox(height: 8),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                                  decoration: BoxDecoration(
+                                    color: tokens.surfaceElevated,
+                                    borderRadius: BorderRadius.circular(8),
+                                    border: Border.all(color: tokens.borderSubtle),
+                                  ),
+                                  child: Text(
+                                    'Timezone: ${_profile?.timezone ?? 'UTC'}',
+                                    style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: tokens.textSecondary),
                                   ),
                                 ),
                               ],
                             ),
-                            const SizedBox(width: 16),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    _profile?.fullName ?? 'Unnamed User',
-                                    style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-                                  ),
-                                  const SizedBox(height: 4),
-                                  Text(
-                                    _profile?.email ?? '',
-                                    style: TextStyle(color: Theme.of(context).textTheme.bodySmall?.color),
-                                  ),
-                                  const SizedBox(height: 4),
-                                  Text(
-                                    'Timezone: ${_profile?.timezone}',
-                                    style: const TextStyle(fontSize: 12, color: Colors.grey),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            IconButton(
-                              icon: const Icon(Icons.edit_outlined),
-                              onPressed: _showEditProfileDialog,
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-
-                    // Security & Password Section
-                    Card(
-                      elevation: 1,
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                      child: Column(
-                        children: [
-                          ListTile(
-                            leading: const Icon(Icons.lock_outline),
-                            title: const Text('Change Password'),
-                            subtitle: const Text('Update your password and secure sessions'),
-                            trailing: const Icon(Icons.chevron_right),
-                            onTap: _showChangePasswordDialog,
+                          ),
+                          IconButton.filledTonal(
+                            icon: const Icon(Icons.edit_outlined, size: 20),
+                            tooltip: 'Edit Profile',
+                            onPressed: _showEditProfileDialog,
                           ),
                         ],
                       ),
                     ),
-                    const SizedBox(height: 16),
+                    const SizedBox(height: 22),
+
+                    // Security & Password Section
+                    Text(
+                      'SECURITY',
+                      style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, letterSpacing: 0.8, color: tokens.textTertiary),
+                    ),
+                    const SizedBox(height: 10),
+                    Material(
+                      color: tokens.surfaceCard,
+                      clipBehavior: Clip.antiAlias,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(18),
+                        side: BorderSide(color: tokens.borderSubtle),
+                      ),
+                      child: ListTile(
+                        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                        leading: Container(
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            color: tokens.iconBgBlue,
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: Icon(Icons.lock_outline_rounded, color: tokens.bluePrimary, size: 22),
+                        ),
+                        title: Text('Change Password', style: TextStyle(fontWeight: FontWeight.w700, color: tokens.textPrimary)),
+                        subtitle: Padding(
+                          padding: const EdgeInsets.only(top: 3),
+                          child: Text('Update password and secure your account', style: TextStyle(fontSize: 12.5, color: tokens.textSecondary)),
+                        ),
+                        trailing: Icon(Icons.chevron_right_rounded, color: tokens.textTertiary),
+                        onTap: _showChangePasswordDialog,
+                      ),
+                    ),
+                    const SizedBox(height: 24),
 
                     // Active Sessions Section
-                    const Text('Active Device Sessions', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
-                    const SizedBox(height: 8),
-                    if (_sessions.isEmpty)
-                      const Card(
-                        child: Padding(
-                          padding: EdgeInsets.all(16),
-                          child: Text('No active device sessions found.'),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          'ACTIVE DEVICE SESSIONS (${_sessions.length})',
+                          style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, letterSpacing: 0.8, color: tokens.textTertiary),
                         ),
+                        if (_sessions.length > 1)
+                          TextButton(
+                            onPressed: _revokeOtherSessions,
+                            child: Text('Sign out others', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: const Color(0xFFEF4444))),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    if (_sessions.isEmpty)
+                      Container(
+                        padding: const EdgeInsets.all(18),
+                        decoration: BoxDecoration(
+                          color: tokens.surfaceCard,
+                          borderRadius: BorderRadius.circular(16),
+                          border: Border.all(color: tokens.borderSubtle),
+                        ),
+                        child: Text('No active device sessions found.', style: TextStyle(color: tokens.textSecondary)),
                       )
                     else
-                      ..._sessions.map((s) => Card(
-                            margin: const EdgeInsets.only(bottom: 8),
-                            child: ListTile(
-                              leading: const Icon(Icons.devices),
-                              title: Text(s.deviceName),
-                              subtitle: Text('${s.ipAddress} • ${s.userAgent}'),
-                              trailing: IconButton(
-                                icon: const Icon(Icons.delete_outline, color: Colors.red),
-                                tooltip: 'Revoke session',
-                                onPressed: () => _revokeSession(s.id),
+                      ..._sessions.map((s) => Padding(
+                            padding: const EdgeInsets.only(bottom: 12),
+                            child: Material(
+                              color: tokens.surfaceCard,
+                              clipBehavior: Clip.antiAlias,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(16),
+                                side: BorderSide(color: tokens.borderSubtle),
+                              ),
+                              child: ListTile(
+                                contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+                                leading: Container(
+                                  padding: const EdgeInsets.all(10),
+                                  decoration: BoxDecoration(
+                                    color: tokens.surfaceElevated,
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                                  child: Icon(Icons.phone_android_rounded, color: tokens.bluePrimary, size: 22),
+                                ),
+                                title: Text(s.deviceName, style: TextStyle(fontWeight: FontWeight.w700, color: tokens.textPrimary)),
+                                subtitle: Padding(
+                                  padding: const EdgeInsets.only(top: 3),
+                                  child: Text('${s.ipAddress} • ${s.userAgent}', style: TextStyle(fontSize: 12, color: tokens.textSecondary)),
+                                ),
+                                trailing: IconButton(
+                                  icon: Icon(Icons.delete_outline_rounded, color: const Color(0xFFEF4444)),
+                                  tooltip: 'Revoke session',
+                                  onPressed: () => _revokeSession(s.id),
+                                ),
                               ),
                             ),
                           )),

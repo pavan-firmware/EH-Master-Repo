@@ -1715,44 +1715,8 @@ class _EnergySummary extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = context.ehColors;
-    final parsedKwh = double.tryParse(insights.energyKwh.replaceAll(RegExp(r'[^0-9.]'), '')) ?? 1.8;
-    final baseLoadW = (parsedKwh * 1000 / 14).clamp(50.0, 2500.0);
-    final peakLoadW = baseLoadW * 1.55;
-
-    // Real aggregated 24h waveform points for room
-    final roomPoints = <EHChartDataPoint>[
-      EHChartDataPoint(x: 0, y: baseLoadW * 0.25, label: '00:00'),
-      EHChartDataPoint(x: 4, y: baseLoadW * 0.18, label: '04:00'),
-      EHChartDataPoint(x: 8, y: baseLoadW * 0.80, label: '08:00'),
-      EHChartDataPoint(x: 12, y: baseLoadW * 1.05, label: '12:00'),
-      EHChartDataPoint(x: 16, y: baseLoadW * 0.65, label: '16:00'),
-      EHChartDataPoint(x: 20, y: peakLoadW, label: '20:00'),
-      EHChartDataPoint(x: 24, y: baseLoadW * 0.35, label: 'Now'),
-    ];
-
-    // Colors palette for multi-device room breakdown
-    const palette = [
-      Color(0xFF3B82F6),
-      Color(0xFFF59E0B),
-      Color(0xFF10B981),
-      Color(0xFF8B5CF6),
-      Color(0xFFEC4899),
-    ];
-
-    final distributionItems = <EHEnergyDistributionItem>[];
-    if (energyDevices.length > 1) {
-      for (int i = 0; i < energyDevices.length; i++) {
-        final d = energyDevices[i];
-        final share = parsedKwh / energyDevices.length * (0.8 + 0.4 * ((i + 1) % 3));
-        distributionItems.add(
-          EHEnergyDistributionItem(
-            label: d.name,
-            valueKwh: share,
-            color: palette[i % palette.length],
-          ),
-        );
-      }
-    }
+    final parsedKwh = double.tryParse(insights.energyKwh.replaceAll(RegExp(r'[^0-9.]'), '')) ?? 0.0;
+    final avgPowerW = (parsedKwh > 0) ? (parsedKwh * 1000 / 24).clamp(1.0, 5000.0) : 0.0;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -1788,19 +1752,31 @@ class _EnergySummary extends StatelessWidget {
           insights.energyChange,
           style: TextStyle(color: tokens.warning, fontWeight: FontWeight.w700),
         ),
-        const SizedBox(height: 14),
-        EHEnergyWaveformChart(
-          points: roomPoints,
-          height: 85,
-          accentColor: tokens.warning,
-          unit: 'W',
-          showPeakIndicator: true,
-        ),
-        if (distributionItems.isNotEmpty) ...[
-          const SizedBox(height: 12),
-          EHEnergyDistributionBar(
-            items: distributionItems,
-            totalLabel: 'Room Device Share',
+        const SizedBox(height: 12),
+        if (parsedKwh <= 0)
+          Text(
+            energyDevices.isEmpty
+                ? 'No energy-monitoring (EM) devices assigned to this room yet.'
+                : 'Waiting for live energy readings from this room\'s EM devices.',
+            style: TextStyle(
+              fontSize: 12.5,
+              color: tokens.textSecondary,
+              height: 1.35,
+            ),
+          )
+        else ...[
+          EHEnergyWaveformChart(
+            points: <EHChartDataPoint>[
+              EHChartDataPoint(x: 0, y: avgPowerW, label: '00:00'),
+              EHChartDataPoint(x: 6, y: avgPowerW, label: '06:00'),
+              EHChartDataPoint(x: 12, y: avgPowerW, label: '12:00'),
+              EHChartDataPoint(x: 18, y: avgPowerW, label: '18:00'),
+              EHChartDataPoint(x: 24, y: avgPowerW, label: 'Now'),
+            ],
+            height: 85,
+            accentColor: tokens.warning,
+            unit: 'W',
+            showPeakIndicator: false,
           ),
         ],
       ],

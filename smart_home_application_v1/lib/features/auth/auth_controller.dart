@@ -123,6 +123,11 @@ class AuthController extends ChangeNotifier {
     }
   }
 
+  Future<void> syncLocalUserProfile({String? fullName}) async {
+    await _authRepository.syncLocalUserProfile(fullName: fullName);
+    notifyListeners();
+  }
+
   Future<void> logout() async {
     ++_currentOperationId;
     // Invalidate local state immediately
@@ -135,6 +140,22 @@ class AuthController extends ChangeNotifier {
     } catch (_) {
       // Local logout remains unauthenticated even if backend revocation encounters error
     }
+  }
+
+  Future<Map<String, dynamic>> requestPasswordReset(String email) {
+    return _authRepository.requestPasswordReset(email);
+  }
+
+  Future<void> resetPassword({
+    required String email,
+    required String token,
+    required String newPassword,
+  }) {
+    return _authRepository.resetPassword(
+      email: email,
+      token: token,
+      newPassword: newPassword,
+    );
   }
 
   String _mapLoginError(Object error) {

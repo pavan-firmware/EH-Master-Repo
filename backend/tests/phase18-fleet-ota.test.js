@@ -14,6 +14,12 @@
  */
 
 const assert = require('assert');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const tmpFwDir = fs.mkdtempSync(path.join(os.tmpdir(), 'eh-phase18-ota-'));
+process.env.EH_FIRMWARE_DIR = tmpFwDir;
+process.on('exit', () => { try { fs.rmSync(tmpFwDir, { recursive: true, force: true }); } catch (_) {} });
 const { createApp } = require('../src/app');
 const { DatabaseClient } = require('../src/shared/db-client');
 

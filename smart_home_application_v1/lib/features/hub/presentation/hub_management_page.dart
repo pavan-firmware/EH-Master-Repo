@@ -296,7 +296,46 @@ class _HubManagementPageState extends State<HubManagementPage> with SingleTicker
       _adoptionStatusText = 'Non-destructive state sync (${devicesToAdopt.length} devices)...';
     });
 
-    await _repo.linkHub(hubHostname: hostname, homeId: widget.homeId);
+    var linked = await _repo.linkHub(hubHostname: hostname, homeId: widget.homeId);
+    if (!linked && mounted) {
+      final pinCtrl = TextEditingController();
+      final enteredPin = await showDialog<String>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Hub Setup PIN Required'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'This Hub is already linked. Enter its 6-digit setup PIN to authorize this phone:',
+                style: TextStyle(fontSize: 13),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: pinCtrl,
+                keyboardType: TextInputType.number,
+                maxLength: 6,
+                decoration: const InputDecoration(
+                  labelText: '6-Digit Hub PIN',
+                  hintText: 'e.g. 842109',
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, pinCtrl.text.trim()),
+              child: const Text('Authorize'),
+            ),
+          ],
+        ),
+      );
+      if (enteredPin != null && enteredPin.isNotEmpty) {
+        linked = await _repo.linkHub(hubHostname: hostname, homeId: widget.homeId, pin: enteredPin);
+      }
+    }
     await _repo.adoptDiscoveredSwitches(
       hubHostname: hostname,
       switchIds: devicesToAdopt.map((d) => d['id'] as String).toList(),
@@ -315,11 +354,15 @@ class _HubManagementPageState extends State<HubManagementPage> with SingleTicker
 
   Future<void> _triggerIdentify(String hostname) async {
     setState(() => _isBeaconActive = true);
-    await _repo.identifyHub(hubHostname: hostname);
+    final ok = await _repo.identifyHub(hubHostname: hostname);
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('Hub beacon signal sent! LED flashing on physical Hub.'),
+      SnackBar(
+        content: Text(
+          ok
+              ? 'Hub beacon signal sent! LED flashing on physical Hub.'
+              : 'Hub did not accept command (401/offline). Authorize Hub with PIN first.',
+        ),
         behavior: SnackBarBehavior.floating,
       ),
     );
@@ -1451,6 +1494,99 @@ class _HubManagementPageState extends State<HubManagementPage> with SingleTicker
                             ok
                                 ? 'Local NTP clock synced across Hub devices.'
                                 : 'Clock broadcast failed — verify Hub connectivity.',
+                          ),
+                          behavior: SnackBarBehavior.floating,
+                        ),
+                      );
+                    }
+                  },
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: _buildActionPill(
+                  tokens: tokens,
+                  icon: Icons.restart_alt_rounded,
+                  label: 'Reboot Hub',
+                  color: const Color(0xFFEF4444),
+                  onTap: () async {
+                    final confirm = await showDialog<bool>(
+                      context: context,
+                      builder: (ctx) => AlertDialog(
+                        title: const Text('Reboot Smart Hub?'),
+                        content: const Text(
+                          'The Hub will restart (~15 seconds). Green LED will pulse heartbeat while booting and turn solid when back online.',
+                        ),
+                        actions: [
+                          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+                          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Reboot')),
+                        ],
+                      ),
+                    );
+                    if (confirm != true) return;
+                    final ok = await _repo.restartHubCore(hubHostname: state.hostname);
+                    if (context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text(
+                            ok
+                                ? 'Reboot command sent to Hub. Waiting for reconnection...'
+                                : 'Could not reboot Hub — verify Hub PIN authorization.',
+                          ),
+                          behavior: SnackBarBehavior.floating,
+                        ),
+                      );
+                    }
+                  },
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: _buildActionPill(
+                  tokens: tokens,
+                  icon: Icons.wifi_tethering_rounded,
+                  label: 'Mesh Rescan',
+                  color: tokens.iconFgPurple,
+                  onTap: () async {
+                    final ok = await _repo.resetMeshNetwork(hubHostname: state.hostname);
+                    if (context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text(
+                            ok
+                                ? 'Hub mesh subnet re-scan triggered.'
+                                : 'Mesh rescan failed — verify Hub connectivity.',
+                          ),
+                          behavior: SnackBarBehavior.floating,
+                        ),
+                      );
+                    }
+                  },
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: _buildActionPill(
+                  tokens: tokens,
+                  icon: Icons.backup_rounded,
+                  label: 'Backup Now',
+                  color: const Color(0xFF0EA5E9),
+                  onTap: () async {
+                    final bk = await _repo.createSavedBackup(
+                      hubHostname: state.hostname,
+                      label: 'Quick Snapshot',
+                    );
+                    if (context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text(
+                            bk != null
+                                ? 'Hub backup saved (${bk.label}).'
+                                : 'Backup failed — verify Hub PIN authorization.',
                           ),
                           behavior: SnackBarBehavior.floating,
                         ),

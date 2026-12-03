@@ -7,6 +7,7 @@ import '../models/routine_models.dart';
 import '../services/device_storage_service.dart';
 import '../services/edge_routine_sync_service.dart';
 import '../../app/home_controller.dart';
+import '../../features/hub/data/hub_repository.dart';
 
 class CloudRoutineRepository implements RoutineRepository {
   final ApiClient _apiClient;
@@ -136,11 +137,10 @@ class CloudRoutineRepository implements RoutineRepository {
 
   @override
   Future<RepositoryResult> createRoutine(RoutineDraft draft) async {
-    // 1. Immediately store in local repository for instant offline responsiveness & live execution
-    await const PreviewRoutineRepository().createRoutine(draft);
-
     final homeId = await _resolveHomeId();
-    if (homeId == null || homeId.isEmpty) return RepositoryResult.success;
+    if (homeId == null || homeId.isEmpty) {
+      return const PreviewRoutineRepository().createRoutine(draft);
+    }
 
     try {
       final triggerType = _mapTriggerType(draft.trigger?.kind);
@@ -191,10 +191,19 @@ class CloudRoutineRepository implements RoutineRepository {
         if (autoData != null) {
           final cloudRoutine = _mapToRoutine(Map<String, dynamic>.from(autoData as Map));
           await PreviewRoutineRepository.addOrUpdateRoutine(cloudRoutine);
+          final isHub = LiveHubRepository.isLinked && LiveHubRepository.isHubActive;
+          if (!isHub || cloudRoutine.isCritical) {
+            unawaited(EdgeRoutineSyncService.instance.syncRoutineToEdge(cloudRoutine));
+          } else {
+            unawaited(EdgeRoutineSyncService.instance.deleteRoutineFromEdge(cloudRoutine));
+          }
+          return RepositoryResult.success;
         }
       }
     } catch (_) {}
-    return RepositoryResult.success;
+
+    // Offline / cloud-unreachable fallback: create local routine once without duplicating
+    return const PreviewRoutineRepository().createRoutine(draft);
   }
 
   @override

@@ -1,9 +1,15 @@
 import 'package:flutter/material.dart';
 
 import '../../../app/home_controller.dart';
+import '../../../core/api/api_client.dart';
 import '../../../core/capabilities/models/capability_models.dart';
 import '../../../core/capabilities/repositories/product_catalog_repository.dart';
+import '../../../core/capabilities/widgets/brightness_control.dart';
+import '../../../core/capabilities/widgets/cct_control.dart';
+import '../../../core/capabilities/widgets/fan_speed_control.dart';
 import '../../../core/models/connection_models.dart';
+import '../../../core/models/energy_models.dart';
+import '../../../core/services/energy_service.dart';
 import '../../../core/services/product_asset_resolver.dart';
 import '../../../core/services/device_storage_service.dart';
 import '../../../core/services/local_lan_device_service.dart';
@@ -28,8 +34,12 @@ class DeviceControlPage extends StatefulWidget {
 class _DeviceControlPageState extends State<DeviceControlPage> {
   // Track custom channel labels
   final Map<int, String> _channelLabels = {};
+  final Map<int, int> _channelFanSpeeds = {};
+  final Map<int, int> _channelBrightness = {};
+  final Map<int, int> _channelKelvins = {};
   ProductVariantDefinition? _variant;
   String? _loadedModel;
+  EnergyMeasurement? _liveTelemetry;
 
   @override
   void initState() {
@@ -37,6 +47,20 @@ class _DeviceControlPageState extends State<DeviceControlPage> {
     final saved = DeviceStorageService.getChannelLabels(widget.device.id);
     _channelLabels.addAll(saved);
     _loadVariantMetadata(widget.device.model);
+    _loadLiveTelemetry();
+  }
+
+  Future<void> _loadLiveTelemetry() async {
+    final client = ApiClient.sharedClient;
+    if (client == null) return;
+    try {
+      final latest = await EnergyService(apiClient: client)
+          .fetchDeviceLatest(widget.device.id)
+          .timeout(const Duration(seconds: 3));
+      if (latest != null && mounted) {
+        setState(() => _liveTelemetry = latest);
+      }
+    } catch (_) {}
   }
 
   void _checkAndRefreshVariant(String model) {
@@ -1223,18 +1247,6 @@ class _DeviceControlPageState extends State<DeviceControlPage> {
         final hasEnergyMonitoring = _hasEnergyMonitoringFor(liveDevice);
         final isLocalMode = widget.homeController.isLocalMode && isOnline;
 
-        // Check if any channel is ON
-        final isLivingRoom = liveDevice.roomName.toLowerCase().contains('living');
-        bool anyOn = false;
-        for (int i = 1; i <= channelCount; i++) {
-          final isOn = widget.homeController.getDeviceChannelPower(
-            liveDevice.id,
-            i,
-            defaultValue: i == 1 && isLivingRoom && widget.homeController.livingRoomLightOn,
-          );
-          if (isOn) anyOn = true;
-        }
-
         return Scaffold(
           backgroundColor: tokens.bgApp,
           appBar: AppBar(
@@ -1951,6 +1963,59 @@ class _DeviceControlPageState extends State<DeviceControlPage> {
                 );
               }),
 
+              // Capability-driven controls (Fan speed, Dimmer, CCT) when declared by product catalog
+              if (_variant != null)
+                for (final ch in _variant!.channels)
+                  if (ch.capabilities.contains('fan_speed') ||
+                      ch.capabilities.contains('brightness') ||
+                      ch.capabilities.contains('color_temperature')) ...[
+                    const SizedBox(height: 8),
+                    if (ch.capabilities.contains('fan_speed'))
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: FanSpeedControl(
+                          label: '${_getChannelName(ch.channelIndex, liveDevice)} Speed',
+                          speed: _channelFanSpeeds[ch.channelIndex] ?? 0,
+                          maxSpeed: (ch.capabilityConfigs['fan_speed']?['maxSpeed'] as num?)?.toInt() ?? 5,
+                          onSpeedChanged: (spd) {
+                            setState(() => _channelFanSpeeds[ch.channelIndex] = spd);
+                            widget.homeController.setDeviceChannelPower(
+                              deviceId: liveDevice.id,
+                              channelIndex: ch.channelIndex,
+                              value: spd > 0,
+                            );
+                          },
+                        ),
+                      ),
+                    if (ch.capabilities.contains('brightness'))
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: BrightnessControl(
+                          label: '${_getChannelName(ch.channelIndex, liveDevice)} Brightness',
+                          level: _channelBrightness[ch.channelIndex] ?? 100,
+                          onLevelChanged: (lvl) {
+                            setState(() => _channelBrightness[ch.channelIndex] = lvl);
+                            widget.homeController.setDeviceChannelPower(
+                              deviceId: liveDevice.id,
+                              channelIndex: ch.channelIndex,
+                              value: lvl > 0,
+                            );
+                          },
+                        ),
+                      ),
+                    if (ch.capabilities.contains('color_temperature'))
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: CCTControl(
+                          label: '${_getChannelName(ch.channelIndex, liveDevice)} Color Temperature',
+                          kelvin: _channelKelvins[ch.channelIndex] ?? 4000,
+                          onKelvinChanged: (k) {
+                            setState(() => _channelKelvins[ch.channelIndex] = k);
+                          },
+                        ),
+                      ),
+                  ],
+
               if (hasEnergyMonitoring) ...[
                 const SizedBox(height: 20),
 
@@ -1986,7 +2051,9 @@ class _DeviceControlPageState extends State<DeviceControlPage> {
                           Expanded(
                             child: _MetricTile(
                               label: 'Active Power',
-                              value: (anyOn && isOnline) ? '142.5 W' : '0.0 W',
+                              value: _liveTelemetry != null
+                                  ? '${_liveTelemetry!.powerW.toStringAsFixed(1)} W'
+                                  : '-- W',
                               icon: Icons.electric_bolt_rounded,
                               color: tokens.goldBright,
                             ),
@@ -1995,7 +2062,9 @@ class _DeviceControlPageState extends State<DeviceControlPage> {
                           Expanded(
                             child: _MetricTile(
                               label: 'AC Voltage',
-                              value: isOnline ? '232.1 V' : '-- V',
+                              value: _liveTelemetry != null
+                                  ? '${_liveTelemetry!.voltageV.toStringAsFixed(1)} V'
+                                  : '-- V',
                               icon: Icons.speed_rounded,
                               color: tokens.bluePrimary,
                             ),
@@ -2008,7 +2077,9 @@ class _DeviceControlPageState extends State<DeviceControlPage> {
                           Expanded(
                             child: _MetricTile(
                               label: 'Current',
-                              value: (anyOn && isOnline) ? '0.61 A' : '0.00 A',
+                              value: _liveTelemetry != null
+                                  ? '${_liveTelemetry!.currentA.toStringAsFixed(2)} A'
+                                  : '-- A',
                               icon: Icons.graphic_eq_rounded,
                               color: tokens.iconFgPurple,
                             ),
@@ -2017,13 +2088,26 @@ class _DeviceControlPageState extends State<DeviceControlPage> {
                           Expanded(
                             child: _MetricTile(
                               label: 'Energy Today',
-                              value: isOnline ? '1.24 kWh' : '0.00 kWh',
+                              value: _liveTelemetry != null
+                                  ? '${_liveTelemetry!.totalEnergyKwh.toStringAsFixed(2)} kWh'
+                                  : '-- kWh',
                               icon: Icons.battery_charging_full_rounded,
                               color: tokens.success,
                             ),
                           ),
                         ],
                       ),
+                      if (_liveTelemetry == null) ...[
+                        const SizedBox(height: 10),
+                        Text(
+                          'Waiting for live meter telemetry from device.',
+                          style: TextStyle(
+                            color: tokens.textTertiary,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                      ],
                     ],
                   ),
                 ),

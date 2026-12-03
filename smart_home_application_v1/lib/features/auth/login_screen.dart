@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/config/app_config.dart';
@@ -26,12 +27,8 @@ class _LoginScreenState extends State<LoginScreen> {
     super.initState();
     _rememberMe = DeviceStorageService.rememberMe;
     final savedEmail = DeviceStorageService.savedLoginEmail;
-    final savedPassword = DeviceStorageService.savedLoginPassword;
     if (savedEmail != null && savedEmail.isNotEmpty) {
       _emailController.text = savedEmail;
-    }
-    if (savedPassword != null && savedPassword.isNotEmpty && _rememberMe) {
-      _passwordController.text = savedPassword;
     }
   }
 
@@ -148,10 +145,155 @@ class _LoginScreenState extends State<LoginScreen> {
     if (success) {
       await DeviceStorageService.saveLoginCredentials(
         email: email,
-        password: password,
         rememberMe: _rememberMe,
       );
     }
+  }
+
+  Future<void> _showForgotPasswordDialog() async {
+    final emailCtrl = TextEditingController(text: _emailController.text.trim());
+    final tokenCtrl = TextEditingController();
+    final newPassCtrl = TextEditingController();
+    bool codeSent = false;
+    bool busy = false;
+    String? feedback;
+    bool isError = false;
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) {
+          final tokens = ctx.ehColors;
+          return AlertDialog(
+            backgroundColor: tokens.surfaceCard,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+            title: Text(
+              codeSent ? 'Enter Reset Code' : 'Reset Password',
+              style: TextStyle(color: tokens.textPrimary, fontWeight: FontWeight.w800, fontSize: 18),
+            ),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    codeSent
+                        ? 'Check your email for the verification code, then enter a new password (at least 8 characters).'
+                        : 'Enter your account email address to receive a password reset code.',
+                    style: TextStyle(color: tokens.textSecondary, fontSize: 13, height: 1.4),
+                  ),
+                  const SizedBox(height: 14),
+                  TextField(
+                    controller: emailCtrl,
+                    enabled: !busy && !codeSent,
+                    keyboardType: TextInputType.emailAddress,
+                    decoration: const InputDecoration(labelText: 'Email Address'),
+                  ),
+                  if (codeSent) ...[
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: tokenCtrl,
+                      enabled: !busy,
+                      decoration: const InputDecoration(labelText: 'Reset Code / Token'),
+                    ),
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: newPassCtrl,
+                      enabled: !busy,
+                      obscureText: true,
+                      decoration: const InputDecoration(labelText: 'New Password (min 8 chars)'),
+                    ),
+                  ],
+                  if (feedback != null) ...[
+                    const SizedBox(height: 10),
+                    Text(
+                      feedback!,
+                      style: TextStyle(
+                        color: isError ? Colors.red.shade600 : const Color(0xFF059669),
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: busy ? null : () => Navigator.pop(ctx),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: busy
+                    ? null
+                    : () async {
+                        final email = emailCtrl.text.trim();
+                        if (email.isEmpty || !email.contains('@')) {
+                          setDialogState(() {
+                            feedback = 'Enter a valid email address.';
+                            isError = true;
+                          });
+                          return;
+                        }
+                        setDialogState(() {
+                          busy = true;
+                          feedback = null;
+                        });
+                        try {
+                          if (!codeSent) {
+                            final res = await widget.controller.requestPasswordReset(email);
+                            final devToken = res['resetToken']?.toString();
+                            if (devToken != null && devToken.isNotEmpty) {
+                              tokenCtrl.text = devToken;
+                            }
+                            setDialogState(() {
+                              codeSent = true;
+                              busy = false;
+                              isError = false;
+                              feedback = devToken != null
+                                  ? 'Reset code issued.'
+                                  : 'If an account exists for $email, a reset code has been sent.';
+                            });
+                          } else {
+                            final tok = tokenCtrl.text.trim();
+                            final pw = newPassCtrl.text;
+                            if (tok.isEmpty || pw.length < 8) {
+                              setDialogState(() {
+                                busy = false;
+                                isError = true;
+                                feedback = 'Enter the reset code and a password of at least 8 characters.';
+                              });
+                              return;
+                            }
+                            await widget.controller.resetPassword(
+                              email: email,
+                              token: tok,
+                              newPassword: pw,
+                            );
+                            if (ctx.mounted) {
+                              Navigator.pop(ctx);
+                            }
+                            if (mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(content: Text('Password updated. You can sign in now.')),
+                              );
+                            }
+                          }
+                        } catch (e) {
+                          setDialogState(() {
+                            busy = false;
+                            isError = true;
+                            feedback = e.toString();
+                          });
+                        }
+                      },
+                child: Text(codeSent ? 'Update Password' : 'Send Code'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
   }
 
 
@@ -169,55 +311,57 @@ class _LoginScreenState extends State<LoginScreen> {
 
         return Scaffold(
           backgroundColor: tokens.bgApp,
-          appBar: AppBar(
-            backgroundColor: Colors.transparent,
-            elevation: 0,
-            centerTitle: false,
-            title: InkWell(
-              onTap: _showServerSettings,
-              borderRadius: BorderRadius.circular(20),
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                decoration: BoxDecoration(
-                  color: tokens.surfaceCard,
-                  borderRadius: BorderRadius.circular(20),
-                  border: Border.all(color: tokens.borderSubtle),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Container(
-                      width: 7,
-                      height: 7,
-                      decoration: const BoxDecoration(
-                        color: Color(0xFF10B981),
-                        shape: BoxShape.circle,
+          appBar: kDebugMode
+              ? AppBar(
+                  backgroundColor: Colors.transparent,
+                  elevation: 0,
+                  centerTitle: false,
+                  title: InkWell(
+                    onTap: _showServerSettings,
+                    borderRadius: BorderRadius.circular(20),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                      decoration: BoxDecoration(
+                        color: tokens.surfaceCard,
+                        borderRadius: BorderRadius.circular(20),
+                        border: Border.all(color: tokens.borderSubtle),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Container(
+                            width: 7,
+                            height: 7,
+                            decoration: const BoxDecoration(
+                              color: Color(0xFF10B981),
+                              shape: BoxShape.circle,
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          Text(
+                            cleanHost,
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                              color: tokens.textSecondary,
+                            ),
+                          ),
+                          const SizedBox(width: 4),
+                          Icon(Icons.arrow_drop_down_rounded, size: 16, color: tokens.textSecondary),
+                        ],
                       ),
                     ),
-                    const SizedBox(width: 6),
-                    Text(
-                      cleanHost,
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600,
-                        color: tokens.textSecondary,
-                      ),
+                  ),
+                  actions: [
+                    IconButton(
+                      icon: Icon(Icons.settings_ethernet_rounded, color: tokens.textSecondary, size: 20),
+                      tooltip: 'Server Connection',
+                      onPressed: _showServerSettings,
                     ),
-                    const SizedBox(width: 4),
-                    Icon(Icons.arrow_drop_down_rounded, size: 16, color: tokens.textSecondary),
+                    const SizedBox(width: 8),
                   ],
-                ),
-              ),
-            ),
-            actions: [
-              IconButton(
-                icon: Icon(Icons.settings_ethernet_rounded, color: tokens.textSecondary, size: 20),
-                tooltip: 'Server Connection',
-                onPressed: _showServerSettings,
-              ),
-              const SizedBox(width: 8),
-            ],
-          ),
+                )
+              : null,
           body: SafeArea(
             child: LayoutBuilder(
               builder: (context, constraints) {
@@ -436,38 +580,60 @@ class _LoginScreenState extends State<LoginScreen> {
                                   ),
                                   const SizedBox(height: 14),
 
-                                  // Remember me toggle row
-                                  InkWell(
-                                    onTap: isLoading ? null : () => setState(() => _rememberMe = !_rememberMe),
-                                    borderRadius: BorderRadius.circular(8),
-                                    child: Padding(
-                                      padding: const EdgeInsets.symmetric(vertical: 4),
-                                      child: Row(
-                                        children: [
-                                          SizedBox(
-                                            width: 22,
-                                            height: 22,
-                                            child: Checkbox(
-                                              value: _rememberMe,
-                                              onChanged: isLoading ? null : (v) => setState(() => _rememberMe = v ?? true),
-                                              activeColor: tokens.bluePrimary,
-                                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(5)),
+                                  // Remember me + Forgot password row
+                                  Row(
+                                    children: [
+                                      Expanded(
+                                        child: InkWell(
+                                          onTap: isLoading ? null : () => setState(() => _rememberMe = !_rememberMe),
+                                          borderRadius: BorderRadius.circular(8),
+                                          child: Padding(
+                                            padding: const EdgeInsets.symmetric(vertical: 4),
+                                            child: Row(
+                                              children: [
+                                                SizedBox(
+                                                  width: 22,
+                                                  height: 22,
+                                                  child: Checkbox(
+                                                    value: _rememberMe,
+                                                    onChanged: isLoading ? null : (v) => setState(() => _rememberMe = v ?? true),
+                                                    activeColor: tokens.bluePrimary,
+                                                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(5)),
+                                                  ),
+                                                ),
+                                                const SizedBox(width: 10),
+                                                Expanded(
+                                                  child: Text(
+                                                    'Remember email',
+                                                    style: TextStyle(
+                                                      fontSize: 12.5,
+                                                      fontWeight: FontWeight.w600,
+                                                      color: tokens.textSecondary,
+                                                    ),
+                                                  ),
+                                                ),
+                                              ],
                                             ),
                                           ),
-                                          const SizedBox(width: 10),
-                                          Expanded(
-                                            child: Text(
-                                              'Remember login details on this device',
-                                              style: TextStyle(
-                                                fontSize: 12.5,
-                                                fontWeight: FontWeight.w600,
-                                                color: tokens.textSecondary,
-                                              ),
-                                            ),
-                                          ),
-                                        ],
+                                        ),
                                       ),
-                                    ),
+                                      TextButton(
+                                        onPressed: isLoading ? null : _showForgotPasswordDialog,
+                                        style: TextButton.styleFrom(
+                                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                                          minimumSize: Size.zero,
+                                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                        ),
+                                        child: Text(
+                                          'Forgot password?',
+                                          style: TextStyle(
+                                            fontSize: 12.5,
+                                            fontWeight: FontWeight.w700,
+                                            color: tokens.bluePrimary,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
                                   ),
                                 ],
 

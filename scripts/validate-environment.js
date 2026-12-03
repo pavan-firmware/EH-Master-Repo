@@ -93,9 +93,10 @@ function scanDir(dir, fileList = []) {
   return fileList;
 }
 
-const sourceFiles = scanDir(path.join(repoRoot, 'backend', 'src')).concat(
-  scanDir(path.join(repoRoot, 'smart_home_application_v1', 'lib'))
-);
+const sourceFiles = scanDir(path.join(repoRoot, 'backend', 'src'))
+  .concat(scanDir(path.join(repoRoot, 'smart_home_application_v1', 'lib')))
+  .concat(scanDir(path.join(repoRoot, 'apps', 'hub', 'src')))
+  .concat(scanDir(path.join(repoRoot, 'scripts')));
 
 let secretLeakFound = false;
 for (const file of sourceFiles) {

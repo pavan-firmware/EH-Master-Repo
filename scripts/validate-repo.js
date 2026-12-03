@@ -338,6 +338,15 @@ runStep('75. Part 16 Database Backup, Restore & Recovery Tests', `${nodeBin} --t
 // 76. Part 16 Storage & Backup HTTP API Route Tests
 runStep('76. Part 16 Storage & Backup HTTP API Route Tests', `${nodeBin} --test apps/api/tests/storage-backup-routes.test.js`);
 
+// 77. Pi Hub Daemon, Auth, Backup & Energy Pruning Tests
+runStep('77. Pi Hub Core Daemon & Security Tests', `${nodeBin} apps/hub/test/hub.test.js`);
+
+// 78. Cloud Hub Gateway Sync & Auth Tests
+runStep('78. Cloud Hub Gateway Tests', `${nodeBin} backend/tests/hub-gateway.test.js`);
+
+// 79. Stage 1 Security Hardening, RBAC, Revocation, Invite & Support Tests
+runStep('79. Stage 1 Security Hardening Tests', `${nodeBin} backend/tests/stage1-security.test.js`);
+
 
 
 const totalSuites = results.length;

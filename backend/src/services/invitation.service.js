@@ -9,6 +9,7 @@
  */
 
 const crypto = require('crypto');
+const mailer = require('../shared/mailer');
 
 class InvitationService {
   constructor({ invitationRepo, homeRepo, userRepo, auditRepo, notificationService = null }) {
@@ -73,7 +74,57 @@ class InvitationService {
       });
     }
 
-    return invitation;
+    const delivery = await mailer.sendMail({
+      to: invitation.invitee_email,
+      subject: `You are invited to "${home.name}" on EH Home`,
+      text: [
+        `You have been invited to join "${home.name}" on EH Home as ${normalizedRole}.`,
+        '',
+        `Invite Code: ${inviteCode}`,
+        `Open the EH Home app and check Home Invitations (or enter the code above).`,
+        `This invitation expires on ${expiresAt}.`,
+      ].join('\n'),
+    });
+
+    return {
+      ...invitation,
+      emailSent: delivery.sent === true,
+      deliveryNote: delivery.sent
+        ? 'Email invitation sent cleanly.'
+        : 'Saved in app inbox. Configure SMTP_* env vars for automatic email dispatch.',
+    };
+  }
+
+  async resendInvitation({ homeId, inviteId, actorUserId }) {
+    if (!this.invitationRepo.findById) {
+      throw new Error('Invitation lookup not supported');
+    }
+    const inv = await this.invitationRepo.findById(inviteId);
+    if (!inv) throw new Error(`Invitation ${inviteId} not found`);
+    if (inv.home_id !== homeId) throw new Error(`Invitation does not belong to home ${homeId}`);
+    if (inv.status !== 'PENDING') {
+      throw new Error(`Invitation is no longer pending (status: ${inv.status})`);
+    }
+    const home = await this.homeRepo.getHome(homeId);
+    const delivery = await mailer.sendMail({
+      to: inv.invitee_email,
+      subject: `Reminder: Invitation to "${home ? home.name : 'EH Home'}"`,
+      text: `Invite Code: ${inv.invite_code}\nOpen EH Home to accept or decline this invitation.`,
+    });
+    if (this.auditRepo) {
+      await this.auditRepo.log({
+        id: `audit_invite_resend_${inviteId}_${Date.now()}`,
+        actorUserId,
+        homeId,
+        action: 'HOME_INVITATION_RESENT',
+        payload: { inviteId, inviteeEmail: inv.invitee_email, emailSent: delivery.sent === true },
+      });
+    }
+    return {
+      ...inv,
+      emailSent: delivery.sent === true,
+      deliveryNote: delivery.sent ? 'Invitation email resent.' : 'Refreshed pending in-app invitation.',
+    };
   }
 
   async listPendingInvitationsForHome(homeId) {

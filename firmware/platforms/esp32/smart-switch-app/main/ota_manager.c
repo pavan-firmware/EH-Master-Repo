@@ -92,11 +92,17 @@ bool ota_validate_manifest(const eh_ota_manifest_t* manifest, const char* curren
         return false;
     }
 
-    // 6. Transport check (HTTPS mandatory in production; local subnet HTTP permitted for LAN/Hub OTA)
+    // 6. Transport check (HTTPS mandatory in production; strictly RFC1918 / loopback HTTP permitted for LAN/Hub OTA)
     bool is_https = (strncmp(manifest->download_url, "https://", 8) == 0);
+    bool is_rfc1918_172 = false;
+    if (strncmp(manifest->download_url, "http://172.", 11) == 0) {
+        int octet2 = atoi(manifest->download_url + 11);
+        const char *dot = strchr(manifest->download_url + 11, '.');
+        is_rfc1918_172 = (dot != NULL && octet2 >= 16 && octet2 <= 31);
+    }
     bool is_local_http = (strncmp(manifest->download_url, "http://192.168.", 15) == 0) ||
                          (strncmp(manifest->download_url, "http://10.", 10) == 0) ||
-                         (strncmp(manifest->download_url, "http://172.", 11) == 0) ||
+                         is_rfc1918_172 ||
                          (strncmp(manifest->download_url, "http://127.0.0.1", 16) == 0) ||
                          (strncmp(manifest->download_url, "http://localhost", 16) == 0);
 

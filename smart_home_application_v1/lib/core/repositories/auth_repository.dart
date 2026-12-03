@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -64,6 +65,8 @@ class AuthRepository {
   String? _accessToken;
   String? _refreshToken;
   UserProfile? _currentUser;
+  Completer<bool>? _refreshCompleter;
+  Future<void>? _restoreFuture;
 
   AuthRepository(this._apiClient) {
     instance = this;
@@ -74,30 +77,60 @@ class AuthRepository {
     ApiClient.sharedClient = _apiClient;
   }
 
+  String? get currentAccessToken => _accessToken;
   UserProfile? get currentUser => _currentUser;
   bool get isAuthenticated => (_accessToken != null && _accessToken!.isNotEmpty) || _currentUser != null;
 
-  Future<void> restoreSession() async {
+  Future<void> restoreSession() {
+    final existing = _restoreFuture;
+    if (existing != null) return existing;
+    final future = _restoreSessionImpl().whenComplete(() => _restoreFuture = null);
+    _restoreFuture = future;
+    return future;
+  }
+
+  Future<void> _restoreSessionImpl() async {
     String? access;
     String? refresh;
     String? userJsonStr;
 
-    // 1. First fast read from SharedPreferences (memory cached)
+    // 1. Read strictly from OS-encrypted FlutterSecureStorage
     try {
-      final prefs = await SharedPreferences.getInstance();
-      access ??= prefs.getString(_accessTokenKey);
-      refresh ??= prefs.getString(_refreshTokenKey);
-      userJsonStr ??= prefs.getString(_userProfileKey);
+      access = await _storage.read(key: _accessTokenKey);
+      refresh = await _storage.read(key: _refreshTokenKey);
+      userJsonStr = await _storage.read(key: _userProfileKey);
     } catch (_) {}
 
-    // 2. Fallback / verify with FlutterSecureStorage
-    if (access == null || refresh == null || userJsonStr == null) {
-      try {
-        access ??= await _storage.read(key: _accessTokenKey);
-        refresh ??= await _storage.read(key: _refreshTokenKey);
-        userJsonStr ??= await _storage.read(key: _userProfileKey);
-      } catch (_) {}
-    }
+    // 2. One-time migration from legacy SharedPreferences (and purge plaintext keys)
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final legacyAccess = prefs.getString(_accessTokenKey);
+      final legacyRefresh = prefs.getString(_refreshTokenKey);
+      final legacyUser = prefs.getString(_userProfileKey);
+      bool migrated = false;
+      if ((access == null || access.isEmpty) && legacyAccess != null && legacyAccess.isNotEmpty) {
+        access = legacyAccess;
+        migrated = true;
+      }
+      if ((refresh == null || refresh.isEmpty) && legacyRefresh != null && legacyRefresh.isNotEmpty) {
+        refresh = legacyRefresh;
+        migrated = true;
+      }
+      if ((userJsonStr == null || userJsonStr.isEmpty) && legacyUser != null && legacyUser.isNotEmpty) {
+        userJsonStr = legacyUser;
+        migrated = true;
+      }
+      if (migrated) {
+        try {
+          if (access != null) await _storage.write(key: _accessTokenKey, value: access);
+          if (refresh != null) await _storage.write(key: _refreshTokenKey, value: refresh);
+          if (userJsonStr != null) await _storage.write(key: _userProfileKey, value: userJsonStr);
+        } catch (_) {}
+      }
+      await prefs.remove(_accessTokenKey);
+      await prefs.remove(_refreshTokenKey);
+      await prefs.remove(_userProfileKey);
+    } catch (_) {}
 
     if ((refresh == null || refresh.isEmpty) && (access == null || access.isEmpty) && userJsonStr == null) {
       return;
@@ -114,19 +147,11 @@ class AuthRepository {
 
     // Attempt background token refresh asynchronously without blocking local startup
     if (_refreshToken != null && _refreshToken!.isNotEmpty && !_refreshToken!.startsWith('local_')) {
-      _apiClient.post(
-        '/api/v1/auth/refresh',
-        body: {'refreshToken': _refreshToken},
-      ).timeout(const Duration(milliseconds: 2500)).then((data) async {
-        if (data != null && data is Map<String, dynamic>) {
-          await _saveAuthData(data);
-        }
-      }).catchError((e) async {
-        // ONLY revoke on explicit HTTP 401 or 403, NEVER on server unreachable (status 0 / timeout)
-        if (e is ApiException && (e.statusCode == 401 || e.statusCode == 403)) {
+      refreshSession().then((ok) async {
+        if (!ok) {
           await logout();
         }
-      });
+      }).catchError((_) {});
     }
   }
 
@@ -154,8 +179,37 @@ class AuthRepository {
     );
   }
 
+  Future<Map<String, dynamic>> requestPasswordReset(String email) async {
+    final data = await _apiClient.post(
+      '/api/v1/auth/forgot-password',
+      body: {'email': email.trim()},
+    );
+    if (data is Map<String, dynamic>) return data;
+    return const {};
+  }
+
+  Future<void> resetPassword({
+    required String email,
+    required String token,
+    required String newPassword,
+  }) async {
+    await _apiClient.post(
+      '/api/v1/auth/reset-password',
+      body: {
+        'email': email.trim(),
+        'token': token.trim(),
+        'newPassword': newPassword,
+      },
+    );
+  }
+
   Future<bool> refreshSession() async {
-    if (_refreshToken == null) return false;
+    final existing = _refreshCompleter;
+    if (existing != null) return existing.future;
+    if (_refreshToken == null || _refreshToken!.isEmpty) return false;
+
+    final completer = Completer<bool>();
+    _refreshCompleter = completer;
 
     try {
       final data = await _apiClient.post(
@@ -164,16 +218,25 @@ class AuthRepository {
       );
       if (data != null && data is Map<String, dynamic>) {
         await _saveAuthData(data);
+        completer.complete(true);
         return true;
       }
+      completer.complete(false);
       return false;
     } on ApiException catch (e) {
       if (e.statusCode == 401 || e.statusCode == 403) {
+        completer.complete(false);
         return false;
       }
-      return true; // Keep session on server-side temporary errors
+      completer.complete(true); // Keep session on server-side temporary errors
+      return true;
     } catch (_) {
-      return true; // Network offline, don't invalidate session
+      completer.complete(true); // Network offline, don't invalidate session
+      return true;
+    } finally {
+      if (identical(_refreshCompleter, completer)) {
+        _refreshCompleter = null;
+      }
     }
   }
 
@@ -275,12 +338,30 @@ class AuthRepository {
       );
     } catch (_) {}
 
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(_userProfileKey, jsonEncode(updated.toJson()));
-    } catch (_) {}
-
     return updated;
+  }
+
+  /// Syncs locally edited profile fields (e.g. from AccountProfilePage) into
+  /// the cached [UserProfile] and secure storage without making an extra API call.
+  Future<void> syncLocalUserProfile({String? fullName}) async {
+    final current = _currentUser;
+    if (current == null || fullName == null) return;
+    final trimmed = fullName.trim();
+    if (trimmed.isEmpty || trimmed == current.fullName) return;
+    final updated = UserProfile(
+      id: current.id,
+      email: current.email,
+      emailVerified: current.emailVerified,
+      role: current.role,
+      fullName: trimmed,
+    );
+    _currentUser = updated;
+    try {
+      await _storage.write(
+        key: _userProfileKey,
+        value: jsonEncode(updated.toJson()),
+      );
+    } catch (_) {}
   }
 
   Future<void> _saveAuthData(Map<String, dynamic> data) async {
@@ -298,7 +379,7 @@ class AuthRepository {
       );
     }
 
-    // 1. Persist to secure storage
+    // 1. Persist exclusively to OS-encrypted secure storage
     try {
       await _storage.write(key: _accessTokenKey, value: accessToken);
       await _storage.write(key: _refreshTokenKey, value: refreshToken);
@@ -308,12 +389,12 @@ class AuthRepository {
       );
     } catch (_) {}
 
-    // 2. Persist to SharedPreferences as durable fallback
+    // 2. Scrub any legacy SharedPreferences tokens
     try {
       final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(_accessTokenKey, accessToken);
-      await prefs.setString(_refreshTokenKey, refreshToken);
-      await prefs.setString(_userProfileKey, jsonEncode(userProfile.toJson()));
+      await prefs.remove(_accessTokenKey);
+      await prefs.remove(_refreshTokenKey);
+      await prefs.remove(_userProfileKey);
     } catch (_) {}
 
     // 3. Commit to in-memory state
@@ -321,6 +402,5 @@ class AuthRepository {
     _refreshToken = refreshToken;
     _currentUser = userProfile;
     ApiClient.defaultTokenProvider = () async => _accessToken;
-    _currentUser = userProfile;
   }
 }

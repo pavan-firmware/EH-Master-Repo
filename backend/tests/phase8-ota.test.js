@@ -24,10 +24,14 @@ function test(name, fn) {
   }
 }
 
+const fs = require('fs');
+const os = require('os');
 const path = require('path');
+const tmpFwDir = fs.mkdtempSync(path.join(os.tmpdir(), 'eh-phase8-ota-'));
+process.on('exit', () => { try { fs.rmSync(tmpFwDir, { recursive: true, force: true }); } catch (_) {} });
 const validator = new SchemaValidator();
 validator.loadSchema(path.join(__dirname, '../../packages/contracts/ota/ota-manifest.schema.json'));
-const otaService = new OtaService({ validator });
+const otaService = new OtaService({ validator, firmwareDir: tmpFwDir });
 
 const VALID_MANIFEST_1_1 = {
   schemaVersion: 1,

@@ -10,6 +10,7 @@ const NTP_TEST_PORT = 4218;
 
 process.env.HUB_PORT = String(PORT);
 process.env.NTP_PORT = String(NTP_TEST_PORT);
+process.env.EH_HUB_SETUP_PIN = '842109';
 const testDataDir = path.join(__dirname, 'test-data');
 process.env.HUB_DATA_DIR = testDataDir;
 
@@ -98,7 +99,13 @@ async function runTests() {
   console.log('[Test 2b] Verifying Hub LAN Auth rejects unauthorized mutations with 401...');
   const unauthRes = await request('POST', '/api/v1/control', { deviceId: 'test_dev_01', channelIndex: 1, power: true }, { skipAuth: true });
   assert.strictEqual(unauthRes.statusCode, 401);
-  console.log('  ✓ Hub LAN Bearer auth enforcement verified');
+  const takeoverRes = await request('POST', '/api/v1/hub/link', { homeId: 'hijacked_home' }, { skipAuth: true });
+  assert.strictEqual(takeoverRes.statusCode, 401);
+  const unauthStatsRes = await request('GET', '/api/v1/hub/storage/stats', null, { skipAuth: true });
+  assert.strictEqual(unauthStatsRes.statusCode, 401);
+  const travGet = await request('GET', '/api/v1/ota/firmware/..%2Fhub-pin.txt', null, { skipAuth: true });
+  assert(travGet.statusCode === 400 || travGet.statusCode === 404, `Path traversal must fail, got ${travGet.statusCode}`);
+  console.log('  ✓ Hub LAN Bearer auth, re-link protection & path traversal blocking verified');
 
   console.log('[Test 3] Testing GET /api/v1/hub/devices...');
   const devRes = await request('GET', '/api/v1/hub/devices');
@@ -235,10 +242,11 @@ async function runTests() {
   assert.strictEqual(badAuthRes.statusCode, 401);
   console.log('  ✓ POST /api/v1/hub/auth/verify passed');
 
-  console.log('[Test 12] Testing GET /api/v1/hub/storage/stats (Storage Diagnostics)...');
+  console.log('[Test 12] Testing GET /api/v1/hub/storage/stats (Storage Diagnostics + Redacted Secrets)...');
   const statsRes = await request('GET', '/api/v1/hub/storage/stats');
   assert.strictEqual(statsRes.statusCode, 200);
   assert.strictEqual(statsRes.body.status, 'ok');
+  assert.strictEqual(statsRes.body.metadata.hubAccessToken, '[REDACTED]');
   assert(statsRes.body.engine === 'sqlite-wal' || statsRes.body.engine === 'atomic-wal');
   assert.strictEqual(typeof statsRes.body.routinesCount, 'number');
   console.log(`  ✓ Storage stats verified (Engine: ${statsRes.body.engine})`);

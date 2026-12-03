@@ -257,6 +257,15 @@ class EdgeRoutineSyncService {
       return (h.clamp(0, 23), m.clamp(0, 59));
     }
 
+    // Fallback for solar/relative triggers instead of fixed 07:00
+    final lower = candidateStr.toLowerCase();
+    if (lower.contains('sunrise') || trigger.title.toLowerCase().contains('sunrise')) {
+      return (6, 0);
+    }
+    if (lower.contains('sunset') || trigger.title.toLowerCase().contains('sunset')) {
+      return (18, 0);
+    }
+
     // Default to morning 07:00 if unparseable
     return (7, 0);
   }

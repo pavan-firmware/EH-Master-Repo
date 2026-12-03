@@ -352,8 +352,34 @@ class CloudUpdateRepository implements UpdateRepository {
         lastNetworkError = e;
       }
 
-      // Prefer or fall back to local Pi Hub staged OTA image if newer than curVer
+      // Auto-stage newer backend firmware onto reachable Pi Hub so LAN/offline updates have it cached
       final hubEntry = hubManifestByModel[model];
+      final existingHubVer = hubEntry?['version']?.toString() ?? '0.0.0';
+      if (hasHubOtaCache &&
+          hubHostCandidate.isNotEmpty &&
+          status == UpdateTargetStatus.updateAvailable &&
+          downloadUrl != null &&
+          !downloadUrl.contains(':4210/') &&
+          _compareSemver(cloudVer, existingHubVer) > 0) {
+        try {
+          final stagedUrl = await LiveHubRepository()
+              .stageFirmwareFromUrl(
+                hubHostname: hubHostCandidate,
+                model: model,
+                version: cloudVer,
+                downloadUrl: downloadUrl,
+                sha256: sha256,
+              )
+              .timeout(const Duration(seconds: 15));
+          if (stagedUrl != null && stagedUrl.isNotEmpty) {
+            downloadUrl = stagedUrl;
+            targetVersion = 'Version $cloudVer (Hub LAN)';
+            releaseNotes = 'Staged locally on Smart Hub ($hubHostCandidate) for offline LAN flashing.';
+          }
+        } catch (_) {}
+      }
+
+      // Prefer or fall back to local Pi Hub staged OTA image if newer than curVer
       if (hubEntry != null) {
         final hubVer = hubEntry['version']?.toString() ?? '';
         final hubUrl = hubEntry['fullUrl']?.toString() ?? '';

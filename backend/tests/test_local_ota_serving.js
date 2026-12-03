@@ -86,7 +86,7 @@ async function runTests() {
     console.log(`  PASS: Binary served cleanly with Content-Type application/octet-stream (${testPayload.length} bytes).`);
 
     // -------------------------------------------------------------------------
-    // Test 3: End-to-end Release Registration and Update Check
+    // Test 3: End-to-end Release Registration and Update Check (Authenticated Admin)
     // -------------------------------------------------------------------------
     console.log('\nTest 3: End-to-end Release Registration & Compatibility Check');
     const regPayload = {
@@ -100,9 +100,25 @@ async function runTests() {
       releaseNotes: 'Phase 50 production release test'
     };
 
-    const regRes = await makeRequest(`http://127.0.0.1:${port}/api/v1/ota/releases`, {
+    const unauthRes = await makeRequest(`http://127.0.0.1:${port}/api/v1/ota/releases`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(regPayload)
+    });
+    assert.strictEqual(unauthRes.statusCode, 401);
+
+    const adminToken = app.services.authService.signAccessToken({
+      id: 'usr_ota_admin',
+      email: 'ota-admin@ehhome.local',
+      role: 'ADMIN',
+    });
+
+    const regRes = await makeRequest(`http://127.0.0.1:${port}/api/v1/ota/releases`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${adminToken}`,
+      },
       body: JSON.stringify(regPayload)
     });
     assert.strictEqual(regRes.statusCode, 201);
