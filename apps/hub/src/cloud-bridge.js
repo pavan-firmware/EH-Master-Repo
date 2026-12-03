@@ -77,7 +77,7 @@ class CloudHubBridge {
         method,
         headers: {
           'Content-Type': 'application/json',
-          ...(secret ? { Authorization: `Bearer ${secret}` } : {}),
+          ...(secret ? { Authorization: `Bearer ${secret}`, 'X-Hub-Secret': secret } : {}),
           ...(postData ? { 'Content-Length': Buffer.byteLength(postData) } : {}),
         },
         timeout: 4000,
@@ -107,14 +107,23 @@ class CloudHubBridge {
 
     const hubId = this.storage.getMetadata('hubId', 'eh-hub-pi3b');
     try {
-      await this._httpJson('POST', `${cloudUrl}/api/v1/hubs/register`, {
+      const existingSecret = this.storage.getMetadata('cloudHubSecret', '');
+      const regRes = await this._httpJson('POST', `${cloudUrl}/api/v1/hubs/register`, {
         hubId,
         homeId,
         hostname: this.storage.getMetadata('hostname', 'eh-hub.local'),
         model: this.storage.getMetadata('model', 'EH-HUB-V1-PI'),
         version: this.storage.getMetadata('version', '1.1.0-plan1-sqlite'),
         devicesCount: this.storage.getDevices().length,
+        ...(existingSecret ? { hubSecret: existingSecret } : {}),
       });
+      if (regRes.statusCode === 200 && regRes.body?.hub?.hubSecret) {
+        const returnedSecret = String(regRes.body.hub.hubSecret);
+        if (returnedSecret && returnedSecret !== existingSecret) {
+          this.storage.setMetadata('cloudHubSecret', returnedSecret);
+          if (!this.streamReq) this.connectStream();
+        }
+      }
 
       const syncRes = await this._httpJson('POST', `${cloudUrl}/api/v1/hubs/${encodeURIComponent(hubId)}/sync`, {
         devices: this.storage.getDevices(),
@@ -162,11 +171,31 @@ class CloudHubBridge {
   connectStream() {
     const cloudUrl = this.getCloudUrl();
     const hubId = this.storage.getMetadata('hubId', 'eh-hub-pi3b');
-    if (!cloudUrl) return;
+    const secret = this.storage.getMetadata('cloudHubSecret', '');
+    if (!cloudUrl || !secret) return;
+    if (this.streamReq) {
+      try { this.streamReq.destroy(); } catch (_) {}
+      this.streamReq = null;
+    }
     try {
       const u = new URL(`${cloudUrl}/api/v1/hubs/${encodeURIComponent(hubId)}/stream`);
       const mod = u.protocol === 'https:' ? https : http;
-      this.streamReq = mod.get(u.toString(), (res) => {
+      this.streamReq = mod.get({
+        hostname: u.hostname,
+        port: u.port || (u.protocol === 'https:' ? 443 : 80),
+        path: `${u.pathname}${u.search}`,
+        headers: {
+          Authorization: `Bearer ${secret}`,
+          'X-Hub-Secret': secret,
+        },
+      }, (res) => {
+        if (res.statusCode !== 200) {
+          this.status.connected = false;
+          res.resume();
+          this._scheduleStreamReconnect();
+          return;
+        }
+        this.status.connected = true;
         let buf = '';
         res.on('data', (chunk) => {
           buf += chunk.toString('utf8');
@@ -182,11 +211,27 @@ class CloudHubBridge {
             }
           }
         });
+        res.on('end', () => {
+          this.status.connected = false;
+          this.streamReq = null;
+          this._scheduleStreamReconnect();
+        });
       });
       this.streamReq.on('error', () => {
         this.status.connected = false;
+        this.streamReq = null;
+        this._scheduleStreamReconnect();
       });
     } catch (_) {}
+  }
+
+  _scheduleStreamReconnect() {
+    if (!this.syncTimer || this._reconnectTimer) return;
+    this._reconnectTimer = setTimeout(() => {
+      this._reconnectTimer = null;
+      this.connectStream();
+    }, 10000);
+    if (typeof this._reconnectTimer.unref === 'function') this._reconnectTimer.unref();
   }
 }
 

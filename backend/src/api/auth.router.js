@@ -205,7 +205,9 @@ class AuthApiRouter {
       // 4. DELETE /api/v1/auth/logout
       if ((method === 'DELETE' || method === 'POST') && path === '/api/v1/auth/logout') {
         const refreshToken = body.refreshToken || headers['x-refresh-token'];
-        await this.authService.logout({ refreshToken });
+        const authHdr = headers.authorization || headers.Authorization || '';
+        const accessToken = authHdr.startsWith('Bearer ') ? authHdr.slice(7).trim() : null;
+        await this.authService.logout({ refreshToken, accessToken });
         return {
           status: 200,
           body: {
@@ -214,6 +216,64 @@ class AuthApiRouter {
             timestamp: new Date().toISOString()
           }
         };
+      }
+
+      // 5. POST /api/v1/auth/forgot-password
+      if (method === 'POST' && path === '/api/v1/auth/forgot-password') {
+        const limitCheck = this.rateLimiter.isRateLimited(clientKey);
+        if (limitCheck.limited) {
+          return {
+            status: 429,
+            body: {
+              success: false,
+              error: { code: 'TOO_MANY_REQUESTS', message: `Rate limit exceeded. Try again in ${limitCheck.retryAfterSeconds}s` },
+              timestamp: new Date().toISOString()
+            }
+          };
+        }
+        try {
+          const result = await this.authService.requestPasswordReset({ email: body.email });
+          return {
+            status: 200,
+            body: { success: true, data: result, timestamp: new Date().toISOString() }
+          };
+        } catch (err) {
+          return {
+            status: 400,
+            body: { success: false, error: { code: 'INVALID_INPUT', message: err.message }, timestamp: new Date().toISOString() }
+          };
+        }
+      }
+
+      // 6. POST /api/v1/auth/reset-password
+      if (method === 'POST' && path === '/api/v1/auth/reset-password') {
+        const limitCheck = this.rateLimiter.isRateLimited(clientKey);
+        if (limitCheck.limited) {
+          return {
+            status: 429,
+            body: {
+              success: false,
+              error: { code: 'TOO_MANY_REQUESTS', message: `Rate limit exceeded. Try again in ${limitCheck.retryAfterSeconds}s` },
+              timestamp: new Date().toISOString()
+            }
+          };
+        }
+        try {
+          const result = await this.authService.resetPassword({
+            email: body.email,
+            code: body.code,
+            newPassword: body.newPassword
+          });
+          return {
+            status: 200,
+            body: { success: true, data: result, timestamp: new Date().toISOString() }
+          };
+        } catch (err) {
+          return {
+            status: 400,
+            body: { success: false, error: { code: 'RESET_FAILED', message: err.message }, timestamp: new Date().toISOString() }
+          };
+        }
       }
 
       return {

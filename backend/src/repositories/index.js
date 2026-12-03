@@ -92,12 +92,14 @@ class UserRepository {
     if (targetAvatarUrl !== undefined) payload.avatar_url = targetAvatarUrl;
     if (timezone !== undefined) payload.timezone = timezone;
 
-    // Provide safe defaults for initial insert if columns are undefined
+    const existing = await this.db.findById('user_profiles', userId);
+
+    // Preserve existing fields when performing partial updates (e.g. avatarUrl or fullName only)
     const upsertData = {
-      full_name: targetFullName !== undefined ? targetFullName : null,
-      phone_number: targetPhoneNumber !== undefined ? targetPhoneNumber : null,
-      avatar_url: targetAvatarUrl !== undefined ? targetAvatarUrl : null,
-      timezone: timezone || 'UTC',
+      full_name: targetFullName !== undefined ? targetFullName : (existing ? existing.full_name : null),
+      phone_number: targetPhoneNumber !== undefined ? targetPhoneNumber : (existing ? existing.phone_number : null),
+      avatar_url: targetAvatarUrl !== undefined ? targetAvatarUrl : (existing ? existing.avatar_url : null),
+      timezone: timezone !== undefined ? (timezone || 'UTC') : (existing ? existing.timezone : 'UTC'),
       ...payload
     };
 
@@ -1013,6 +1015,21 @@ class RefreshTokenRepository {
   }
 
   async createToken({ id, userId, tokenHash, expiresAt, deviceName = null, ipAddress = null, userAgent = null }) {
+    const normDev = deviceName || 'Mobile App';
+    const normIp = ipAddress || '127.0.0.1';
+    const normUa = userAgent || 'Flutter / EH Home Client';
+    // Deduplicate prior sessions from the same user + device + IP + client agent
+    const existing = await this.db.find(
+      'refresh_tokens',
+      t =>
+        t.user_id === userId &&
+        (t.device_name || 'Mobile App') === normDev &&
+        (t.ip_address || '127.0.0.1') === normIp &&
+        (t.user_agent || 'Flutter / EH Home Client') === normUa
+    );
+    for (const old of existing) {
+      await this.db.delete('refresh_tokens', old.id);
+    }
     return this.db.insert('refresh_tokens', id, {
       user_id: userId,
       token_hash: tokenHash,
@@ -1046,15 +1063,27 @@ class RefreshTokenRepository {
   async listActiveSessions(userId) {
     const now = new Date();
     const tokens = await this.db.find('refresh_tokens', t => t.user_id === userId && new Date(t.expires_at) > now);
-    return tokens.map(t => ({
-      id: t.id,
-      userId: t.user_id,
-      deviceName: t.device_name || 'Mobile App',
-      ipAddress: t.ip_address || '127.0.0.1',
-      userAgent: t.user_agent || 'Flutter / EH Home Client',
-      createdAt: t.created_at,
-      expiresAt: t.expires_at
-    }));
+    tokens.sort((a, b) => new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime());
+    const seen = new Set();
+    const unique = [];
+    for (const t of tokens) {
+      const deviceName = t.device_name || 'Mobile App';
+      const ipAddress = t.ip_address || '127.0.0.1';
+      const userAgent = t.user_agent || 'Flutter / EH Home Client';
+      const sig = `${deviceName}|${ipAddress}|${userAgent}`;
+      if (seen.has(sig)) continue;
+      seen.add(sig);
+      unique.push({
+        id: t.id,
+        userId: t.user_id,
+        deviceName,
+        ipAddress,
+        userAgent,
+        createdAt: t.created_at,
+        expiresAt: t.expires_at
+      });
+    }
+    return unique;
   }
 
   async revokeSession(sessionId, userId) {

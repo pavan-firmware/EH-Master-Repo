@@ -112,6 +112,13 @@ class OtaApiRouter {
 
       // 4. Register a new signed release
       if (pathname === '/api/v1/ota/releases' && method === 'POST') {
+        if (!user || !user.id) {
+          return { status: 401, body: { success: false, error: 'Authentication required to register releases' } };
+        }
+        const role = (user.role || '').toUpperCase();
+        if (role !== 'ADMIN' && role !== 'SUPERADMIN' && role !== 'PLATFORM_ADMIN' && role !== 'OPERATOR') {
+          return { status: 403, body: { success: false, error: 'Platform administrator privilege required to register releases' } };
+        }
         const registered = await this.otaService.registerRelease(body);
         return { status: 201, body: { success: true, data: registered } };
       }
@@ -126,6 +133,9 @@ class OtaApiRouter {
 
       // 6. Initiate OTA Operation
       if (pathname === '/api/v1/ota/operations' && method === 'POST') {
+        if (!user || !user.id) {
+          return { status: 401, body: { success: false, error: 'Authentication required to initiate OTA operations' } };
+        }
         const { deviceId, releaseId, homeId } = body;
         if (!deviceId || !releaseId || !homeId) {
           return {
@@ -133,7 +143,7 @@ class OtaApiRouter {
             body: { success: false, error: 'deviceId, releaseId, and homeId are required' }
           };
         }
-        const userId = user ? user.id : null;
+        const userId = user.id;
         const op = await this.otaService.initiateOta({ deviceId, releaseId, homeId, userId });
         return { status: 201, body: { success: true, data: op } };
       }

@@ -1,18 +1,17 @@
 # EH Home Current State
 
-**Snapshot Date:** November 2026  
+**Snapshot Date:** December 3, 2026  
 **Repository:** `EH-Master-Repo` (`SMART_HOME_V1`)  
-**Status:** Phase 50 Complete & Validated (80/80 Monorepo Test Suites Passing)  
+**Status:** Stage 1 Hardening, Pi Hub Production (`sqlite-wal`) & Firmware `v1.6.0` Complete  
 
 ---
 
 ## 1. Current Branch & Git Metadata
 
-- **Active Branch:** `main` (Fully reconciled with Phase 51 Hub Ecosystem & Solved Workbase)
-- **Target Base:** `origin/main` (Synced & Pushed)
-- **Working Tree State:** Completely reconciled across Backend (Fastify/Node.js), ESP32 FreeRTOS Firmware, Flutter Application (`smart_home_application_v1`), Desktop Manufacturing Suite (Tauri v2 + Rust), and Physical Smart Hub Daemon (Raspberry Pi 3B+).
-- **Pre-Push Validation:** 80/80 test suites passing via `node scripts/validate-repo.js`.
-- **Flutter Analyzer:** 0 issues found via `flutter analyze`.
+- **Active Branch:** `feat/stage1-hardening-and-ux` (branched from `main` `2dada88`)
+- **Target Base:** `origin/main`
+- **Working Tree State:** Reconciled across Backend (Node.js/Fastify + Stage 1 security hardening), ESP32 FreeRTOS Firmware (`v1.6.0` OTA binaries), Flutter Application (`smart_home_application_v1` release APK), Desktop Manufacturing Suite (Tauri v2 + Rust), and Physical Smart Hub Daemon (`apps/hub/src/server.js` on Raspberry Pi `192.168.0.174`).
+- **Verification Gates:** Hub Core suite (`36/36` tests), Backend Phase 16 (`6/6`) & Stage 1 Security (`6/6`), `flutter analyze --no-pub` (0 issues), and Flutter widget/integration suites passing.
 
 ---
 
@@ -75,3 +74,15 @@
 | **EMQX Integration & mTLS** | `backend/tests/phase6-emqx-integration.test.js` | **22/22 PASSED** |
 | **PostgreSQL Migration Symmetry** | `node backend/tests/phase37-real-pg-migration.test.js` | **100% UP/DOWN verified** |
 | **Git Tracking Cleanliness** | `git status` | **`prompt_images/` ignored** |
+
+<!-- EH_CURRENT_STAGE_SYNC_START -->
+---
+
+## Current Repository Stage (2026-12-03)
+
+- **Active Branch:** `feat/stage1-hardening-and-ux` (based on `main` `2dada88`)
+- **Pi Smart Hub (`apps/hub/src/server.js`):** Deployed on Raspberry Pi (`192.168.0.174:4216`, UDP discovery `4210`, local SNTP `4218`) with `sqlite-wal` storage, PIN pairing & Bearer auth, ACT LED boot/unlinked/linked lifecycle, systemd reboot (`POST /api/v1/hub/reboot`), burst mesh reset (`POST /api/v1/hub/network/reset`), Cloud-Hub Gateway, and local OTA cache (`v1.6.0`).
+- **ESP32 Firmware (`firmware/platforms/esp32/smart-switch-app`):** `v1.6.0` signed dual-slot OTA binaries (`eh-smart-switch-3x-v1.6.0.bin`, `eh-smart-socket-2x-v1.6.0.bin`), FreeRTOS on-chip Edge Routine Engine (16 routines + 3 P2P rules), LAN HTTP/UDP control, and mTLS MQTT.
+- **Backend (`backend/`):** Stage 1 security hardening (token revocation on logout, RBAC tenant isolation, `mailer.js` SMTP/fallback, partial profile preservation in `UserRepository.upsertProfile`).
+- **Flutter App (`smart_home_application_v1`):** Android release APK (`app-release.apk`), Light/Dark themed Hub Management nested screens, searchable `showIanaTimezonePicker`, native Gallery photo upload (`pickProfilePhoto` -> `MemoryImage`), and live `AuthController` greeting sync.
+<!-- EH_CURRENT_STAGE_SYNC_END -->

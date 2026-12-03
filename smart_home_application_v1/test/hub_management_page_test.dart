@@ -43,7 +43,7 @@ class MockTestHubRepository implements HubRepository {
   }
 
   @override
-  Future<bool> linkHub({required String hubHostname, required String homeId}) async {
+  Future<bool> linkHub({required String hubHostname, required String homeId, String? pin}) async {
     linkCalled = true;
     return true;
   }
@@ -229,6 +229,9 @@ class MockTestHubRepository implements HubRepository {
       'method': 'FAST_PATH_UDP',
     },
   };
+
+  @override
+  Future<bool> clearExecutionLogs({required String hubHostname}) async => true;
 
   @override
   Future<List<AutomationExecutionLog>> getExecutionLogs({required String hubHostname, int limit = 50}) async => [

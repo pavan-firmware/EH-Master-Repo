@@ -553,6 +553,7 @@ class SQLiteWalEngine {
       log.status || 'OK',
       log.timestamp || new Date().toISOString()
     );
+    this.db.exec('DELETE FROM execution_logs WHERE id NOT IN (SELECT id FROM execution_logs ORDER BY timestamp DESC LIMIT 100);');
   }
 
   getExecutionLogs(limit = 50) {
@@ -585,8 +586,13 @@ class SQLiteWalEngine {
     const id = `${deviceId}_ch${channel}_${hourEpoch}`;
     const isoString = now.toISOString();
 
-    // Cache latest instantaneous reading in memory
+    // Cache latest instantaneous reading in memory & track sample delta
     this.latestEnergy = this.latestEnergy || {};
+    const prevSample = this.latestEnergy[`${deviceId}_${channel}`];
+    const prevEpochSec = prevSample ? Math.floor(Date.parse(prevSample.timestamp) / 1000) : null;
+    const dtSec = prevEpochSec && epochSec > prevEpochSec
+      ? Math.max(1, Math.min(60, epochSec - prevEpochSec))
+      : 10;
     this.latestEnergy[`${deviceId}_${channel}`] = {
       deviceId,
       channel,
@@ -602,8 +608,7 @@ class SQLiteWalEngine {
 
     const existing = this.db.prepare('SELECT * FROM energy_telemetry_hourly WHERE id = ?').get(id);
     if (!existing) {
-      // First sample in this hour bucket (approximate 10s slice = 10 / 3600 h)
-      const initialKwh = (powerW * 10) / 3600000;
+      const initialKwh = (powerW * dtSec) / 3600000;
       this.db.prepare(`
         INSERT INTO energy_telemetry_hourly (
           id, device_id, channel, hour_epoch, sample_count,
@@ -615,7 +620,7 @@ class SQLiteWalEngine {
       const newAvg = ((existing.avg_power_w * existing.sample_count) + powerW) / newCount;
       const newPeak = Math.max(existing.peak_power_w, powerW);
       const newMin = Math.min(existing.min_power_w, powerW);
-      const addedKwh = (powerW * 10) / 3600000;
+      const addedKwh = (powerW * dtSec) / 3600000;
       const newKwh = existing.energy_kwh + addedKwh;
 
       this.db.prepare(`
@@ -943,27 +948,11 @@ class AtomicWalEngine {
         console.warn('[Storage:WAL] Failed replaying WAL file:', e.message);
       }
     }
-    this.migrateColumns();
     this.migrateLegacyStateIfPresent();
   }
 
   migrateColumns() {
-    const ensureCol = (table, col, def) => {
-      try {
-        const cols = this.db.prepare(`PRAGMA table_info(${table})`).all();
-        if (!cols.some(c => c.name === col)) {
-          this.db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${def};`);
-        }
-      } catch (_) {}
-    };
-    ensureCol('devices', 'model', 'TEXT');
-    ensureCol('devices', 'firmware_version', 'TEXT');
-    ensureCol('devices', 'category', 'TEXT');
-    ensureCol('devices', 'room_name', 'TEXT');
-    ensureCol('devices', 'rssi_dbm', 'INTEGER');
-    ensureCol('devices', 'capabilities_json', 'TEXT');
-    ensureCol('devices', 'telemetry_json', 'TEXT');
-    ensureCol('routines', 'is_toggle', 'INTEGER DEFAULT 0');
+    // JSON WAL engine stores arbitrary object fields natively; no SQL DDL required.
   }
 
   migrateLegacyStateIfPresent() {
@@ -1200,6 +1189,11 @@ class AtomicWalEngine {
     const isoString = now.toISOString();
 
     this.latestEnergy = this.latestEnergy || {};
+    const prevSample = this.latestEnergy[`${deviceId}_${channel}`];
+    const prevEpochSec = prevSample ? Math.floor(Date.parse(prevSample.timestamp) / 1000) : null;
+    const dtSec = prevEpochSec && epochSec > prevEpochSec
+      ? Math.max(1, Math.min(60, epochSec - prevEpochSec))
+      : 10;
     this.latestEnergy[`${deviceId}_${channel}`] = {
       deviceId,
       channel,
@@ -1215,7 +1209,7 @@ class AtomicWalEngine {
 
     const existing = this.state.energyTelemetry[id];
     if (!existing) {
-      const initialKwh = (powerW * 10) / 3600000;
+      const initialKwh = (powerW * dtSec) / 3600000;
       const rec = {
         id,
         device_id: deviceId,
@@ -1237,7 +1231,7 @@ class AtomicWalEngine {
       const newAvg = ((existing.avg_power_w * existing.sample_count) + powerW) / newCount;
       const newPeak = Math.max(existing.peak_power_w, powerW);
       const newMin = Math.min(existing.min_power_w, powerW);
-      const addedKwh = (powerW * 10) / 3600000;
+      const addedKwh = (powerW * dtSec) / 3600000;
       const newKwh = existing.energy_kwh + addedKwh;
 
       const rec = {
@@ -1254,7 +1248,10 @@ class AtomicWalEngine {
       this.state.energyTelemetry[id] = rec;
       this.appendWal('SET', 'energyTelemetry', id, rec);
     }
-    this.checkpoint();
+    this._energyWalCounter = (this._energyWalCounter || 0) + 1;
+    if (this._energyWalCounter % 12 === 0) {
+      this.checkpoint();
+    }
   }
 
   getLatestEnergySample(deviceId, channel = 1) {

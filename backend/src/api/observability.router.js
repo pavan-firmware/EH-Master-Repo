@@ -42,7 +42,7 @@ class ObservabilityApiRouter {
     }
     if (!user) return false;
     const role = (user.role || '').toUpperCase();
-    return role === 'ADMIN' || role === 'SUPERADMIN' || role === 'OPERATOR' || role === 'OWNER';
+    return role === 'ADMIN' || role === 'SUPERADMIN' || role === 'PLATFORM_ADMIN' || role === 'OPERATOR';
   }
 
   async handleRequest(req = {}) {

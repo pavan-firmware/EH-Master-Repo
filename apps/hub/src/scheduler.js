@@ -51,6 +51,15 @@ class HubScheduler {
 
     const currentDay = now.getDay(); // 0 = Sun, 1 = Mon, ..., 6 = Sat
     const dayMask = 1 << currentDay;
+    const dayStamp = `${now.getFullYear()}-${now.getMonth() + 1}-${now.getDate()}`;
+    if (this.lastPrunedDay !== dayStamp) {
+      this.lastPrunedDay = dayStamp;
+      try {
+        if (typeof this.storage.pruneEnergyTelemetry === 'function') {
+          this.storage.pruneEnergyTelemetry(365);
+        }
+      } catch (_) {}
+    }
 
     const routines = this.storage.getRoutines();
     for (const routine of routines) {

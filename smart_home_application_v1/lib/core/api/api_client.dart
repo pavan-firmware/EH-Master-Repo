@@ -1,7 +1,7 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;
-import 'package:shared_preferences/shared_preferences.dart';
 import '../config/app_config.dart';
 
 class ApiException implements Exception {
@@ -41,6 +41,9 @@ class ApiClient {
 
   /// Global shared client instance
   static ApiClient? sharedClient;
+
+  /// Single-flight lock so concurrent 401 responses share one token refresh call.
+  static Future<bool>? _inFlightRefresh;
 
   /// Callback to get the current access token
   Future<String?> Function()? getAccessToken;
@@ -88,11 +91,6 @@ class ApiClient {
       token = await getAccessToken!();
     } else if (defaultTokenProvider != null) {
       token = await defaultTokenProvider!();
-    } else {
-      try {
-        final prefs = await SharedPreferences.getInstance();
-        token = prefs.getString('auth_access_token');
-      } catch (_) {}
     }
 
     final headers = {
@@ -132,7 +130,11 @@ class ApiClient {
             .timeout(timeoutDuration);
       } else if (method == 'DELETE') {
         response = await _client
-            .delete(uri, headers: headers)
+            .delete(
+              uri,
+              headers: headers,
+              body: body != null ? jsonEncode(body) : null,
+            )
             .timeout(timeoutDuration);
       } else {
         response = await _client
@@ -149,8 +151,16 @@ class ApiClient {
         !isRetry &&
         !isAuthEndpoint &&
         refreshFn != null) {
-      // Attempt to refresh for expired access token on authenticated endpoints
-      final refreshSuccess = await refreshFn();
+      // Single-flight refresh for expired access token on authenticated endpoints
+      final existing = _inFlightRefresh;
+      final bool refreshSuccess;
+      if (existing != null) {
+        refreshSuccess = await existing;
+      } else {
+        final future = refreshFn().whenComplete(() => _inFlightRefresh = null);
+        _inFlightRefresh = future;
+        refreshSuccess = await future;
+      }
       if (refreshSuccess) {
         // Retry the original request exactly once
         return _request(method, path, body: body, isRetry: true);

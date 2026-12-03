@@ -415,10 +415,22 @@ function makeAppRequest(app, method, urlPath, headers = {}, body = null, user = 
     assert.equal(compat.status, 'COMPATIBLE');
   });
 
+async function makeBearerHeaders(app, db, email, role) {
+  await app.services.authService.register({ email, password: 'StrongPassword123!', fullName: role });
+  const users = await db.find('users', (u) => u.email === email.toLowerCase());
+  if (users[0]) {
+    await db.update('users', users[0].id, { role });
+  }
+  const tokens = await app.services.authService.login({ email, password: 'StrongPassword123!' });
+  return { authorization: `Bearer ${tokens.accessToken}` };
+}
+
   // Test 17: Diagnostic authorization (RBAC)
   await test('17. Diagnostic authorization: unauthenticated access rejected with 401/403, admin access permitted', async () => {
     const db = new DatabaseClient();
     const app = createApp({ db });
+    const memberHeaders = await makeBearerHeaders(app, db, 'member-diag@ehhome.io', 'MEMBER');
+    const adminHeaders = await makeBearerHeaders(app, db, 'admin-diag@ehhome.io', 'ADMIN');
 
     // Public liveness probe works without auth
     const livenessRes = await makeAppRequest(app, 'GET', '/health/liveness');
@@ -435,17 +447,11 @@ function makeAppRequest(app, method, urlPath, headers = {}, body = null, user = 
     assert.equal(unauthDiag.status, 401);
 
     // Administrative diagnostics with non-admin user fails (403)
-    const forbiddenDiag = await makeAppRequest(app, 'GET', '/api/v1/admin/operations/diagnostics', {
-      'x-user-id': 'user-regular-1',
-      'x-user-role': 'MEMBER'
-    });
+    const forbiddenDiag = await makeAppRequest(app, 'GET', '/api/v1/admin/operations/diagnostics', memberHeaders);
     assert.equal(forbiddenDiag.status, 403);
 
     // Administrative diagnostics with admin user succeeds (200)
-    const adminDiag = await makeAppRequest(app, 'GET', '/api/v1/admin/operations/diagnostics', {
-      'x-user-id': 'admin-user-1',
-      'x-user-role': 'ADMIN'
-    });
+    const adminDiag = await makeAppRequest(app, 'GET', '/api/v1/admin/operations/diagnostics', adminHeaders);
     assert.equal(adminDiag.status, 200);
     assert.equal(adminDiag.body.success, true);
     assert.equal(adminDiag.body.data.service, 'eh-home-backend');
@@ -561,14 +567,12 @@ function makeAppRequest(app, method, urlPath, headers = {}, body = null, user = 
   await test('24. Operational router RBAC forbids unauthorized runtime config queries', async () => {
     const db = new DatabaseClient();
     const app = createApp({ db });
+    const superAdminHeaders = await makeBearerHeaders(app, db, 'superadmin-ops@ehhome.io', 'SUPERADMIN');
 
     const unauthConfig = await makeAppRequest(app, 'GET', '/api/v1/admin/operations/runtime-config');
     assert.equal(unauthConfig.status, 401);
 
-    const adminConfig = await makeAppRequest(app, 'GET', '/api/v1/admin/operations/runtime-config', {
-      'x-user-id': 'superadmin-1',
-      'x-user-role': 'SUPERADMIN'
-    });
+    const adminConfig = await makeAppRequest(app, 'GET', '/api/v1/admin/operations/runtime-config', superAdminHeaders);
     assert.equal(adminConfig.status, 200);
     assert.equal(adminConfig.body.success, true);
     assert.equal(adminConfig.body.data.validationStatus, 'VALID');

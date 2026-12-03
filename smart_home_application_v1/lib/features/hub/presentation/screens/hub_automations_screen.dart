@@ -93,16 +93,24 @@ class _HubAutomationsScreenState extends State<HubAutomationsScreen> with Single
         builder: (_, _) {
           if (_tabCtrl.index == 0) {
             return FloatingActionButton.extended(
+              backgroundColor: tokens.bluePrimary,
+              foregroundColor: Colors.white,
+              elevation: 3,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
               onPressed: () => _openRoutineEditorDialog(null),
-              icon: const Icon(Icons.add_alarm_rounded),
-              label: const Text('New Schedule'),
+              icon: const Icon(Icons.add_alarm_rounded, size: 20),
+              label: const Text('New Schedule', style: TextStyle(fontWeight: FontWeight.w700)),
             );
           }
           if (_tabCtrl.index == 1) {
             return FloatingActionButton.extended(
+              backgroundColor: tokens.bluePrimary,
+              foregroundColor: Colors.white,
+              elevation: 3,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
               onPressed: () => _openRuleEditorDialog(null),
-              icon: const Icon(Icons.bolt_rounded),
-              label: const Text('New Rule'),
+              icon: const Icon(Icons.bolt_rounded, size: 20),
+              label: const Text('New Rule', style: TextStyle(fontWeight: FontWeight.w700)),
             );
           }
           return const SizedBox.shrink();
@@ -171,6 +179,41 @@ class _HubAutomationsScreenState extends State<HubAutomationsScreen> with Single
     );
   }
 
+  Widget _buildCardActionButton({
+    required EHThemeTokens tokens,
+    required IconData icon,
+    required String label,
+    required Color color,
+    required VoidCallback onTap,
+  }) {
+    return Material(
+      color: tokens.surfaceElevated,
+      borderRadius: BorderRadius.circular(10),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(10),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: tokens.borderSubtle),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 15, color: color),
+              const SizedBox(width: 5),
+              Text(
+                label,
+                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: tokens.textPrimary),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildRoutineRow(EHThemeTokens tokens, Map<String, dynamic> rt) {
     final id = rt['id']?.toString() ?? '';
     final name = rt['name']?.toString() ?? 'Schedule';
@@ -183,27 +226,43 @@ class _HubAutomationsScreenState extends State<HubAutomationsScreen> with Single
     final timeStr = '${hr.toString().padLeft(2, '0')}:${min.toString().padLeft(2, '0')}';
 
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
+                decoration: BoxDecoration(
+                  color: enabled ? tokens.iconBgBlue : tokens.surfaceElevated,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Text(
+                  timeStr,
+                  style: TextStyle(
+                    fontWeight: FontWeight.w800,
+                    fontSize: 13,
+                    color: enabled ? tokens.bluePrimary : tokens.textTertiary,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 12),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(name, style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14, color: tokens.textPrimary)),
+                    Text(name, style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14.5, color: tokens.textPrimary)),
+                    const SizedBox(height: 2),
                     Text(
-                      '$timeStr • CH$ch (${isToggle ? "Toggle" : (rt['targetState'] == false ? "OFF" : "ON")})${durSec > 0 ? " • ${durSec}s timer" : ""}',
-                      style: TextStyle(fontSize: 11.5, color: tokens.textSecondary),
+                      'CH$ch • ${isToggle ? "Toggle" : (rt['targetState'] == false ? "OFF" : "ON")}${durSec > 0 ? " • ${durSec}s auto-off" : ""}',
+                      style: TextStyle(fontSize: 12, color: tokens.textSecondary),
                     ),
                   ],
                 ),
               ),
               Switch(
                 value: enabled,
-                activeThumbColor: tokens.bluePrimary,
                 onChanged: (val) async {
                   await widget.repository.upsertHubRoutine(
                     hubHostname: widget.hubState.hostname,
@@ -214,24 +273,30 @@ class _HubAutomationsScreenState extends State<HubAutomationsScreen> with Single
               ),
             ],
           ),
+          const SizedBox(height: 10),
           Row(
-            mainAxisAlignment: MainAxisAlignment.end,
             children: [
-              TextButton.icon(
-                onPressed: () async {
+              _buildCardActionButton(
+                tokens: tokens,
+                icon: Icons.play_arrow_rounded,
+                label: 'Run Now',
+                color: tokens.success,
+                onTap: () async {
                   await widget.repository.triggerRoutine(hubHostname: widget.hubState.hostname, routineId: id);
                   await _loadAll();
                 },
-                icon: const Icon(Icons.play_arrow_rounded, size: 16),
-                label: const Text('Run Now'),
               ),
-              TextButton.icon(
-                onPressed: () => _openRoutineEditorDialog(rt),
-                icon: const Icon(Icons.edit_outlined, size: 16),
-                label: const Text('Edit'),
+              const SizedBox(width: 8),
+              _buildCardActionButton(
+                tokens: tokens,
+                icon: Icons.edit_outlined,
+                label: 'Edit',
+                color: tokens.bluePrimary,
+                onTap: () => _openRoutineEditorDialog(rt),
               ),
+              const Spacer(),
               IconButton(
-                icon: const Icon(Icons.delete_outline_rounded, color: Color(0xFFEF4444), size: 18),
+                icon: Icon(Icons.delete_outline_rounded, color: const Color(0xFFEF4444), size: 20),
                 tooltip: 'Delete Schedule',
                 onPressed: () async {
                   await widget.repository.deleteHubRoutine(hubHostname: widget.hubState.hostname, routineId: id);
@@ -289,7 +354,6 @@ class _HubAutomationsScreenState extends State<HubAutomationsScreen> with Single
               ),
               Switch(
                 value: rule.enabled,
-                activeThumbColor: tokens.bluePrimary,
                 onChanged: (val) async {
                   await widget.repository.saveCrossDeviceRule(
                     hubHostname: widget.hubState.hostname,
@@ -300,11 +364,15 @@ class _HubAutomationsScreenState extends State<HubAutomationsScreen> with Single
               ),
             ],
           ),
+          const SizedBox(height: 10),
           Row(
-            mainAxisAlignment: MainAxisAlignment.end,
             children: [
-              OutlinedButton.icon(
-                onPressed: () async {
+              _buildCardActionButton(
+                tokens: tokens,
+                icon: Icons.play_arrow_rounded,
+                label: 'Test Rule',
+                color: tokens.success,
+                onTap: () async {
                   final res = await widget.repository.testCrossDeviceRule(
                     hubHostname: widget.hubState.hostname,
                     ruleId: rule.id,
@@ -316,17 +384,18 @@ class _HubAutomationsScreenState extends State<HubAutomationsScreen> with Single
                   }
                   await _loadAll();
                 },
-                icon: const Icon(Icons.play_arrow_rounded, size: 14),
-                label: const Text('Test'),
               ),
-              const SizedBox(width: 6),
-              TextButton.icon(
-                onPressed: () => _openRuleEditorDialog(rule),
-                icon: const Icon(Icons.edit_outlined, size: 16),
-                label: const Text('Edit'),
+              const SizedBox(width: 8),
+              _buildCardActionButton(
+                tokens: tokens,
+                icon: Icons.edit_outlined,
+                label: 'Edit',
+                color: tokens.bluePrimary,
+                onTap: () => _openRuleEditorDialog(rule),
               ),
+              const Spacer(),
               IconButton(
-                icon: const Icon(Icons.delete_outline_rounded, color: Color(0xFFEF4444), size: 18),
+                icon: Icon(Icons.delete_outline_rounded, color: const Color(0xFFEF4444), size: 20),
                 tooltip: 'Delete Rule',
                 onPressed: () async {
                   await widget.repository.deleteCrossDeviceRule(
@@ -347,39 +416,77 @@ class _HubAutomationsScreenState extends State<HubAutomationsScreen> with Single
     if (_logs.isEmpty) {
       return Center(child: _emptyBox(tokens, Icons.history_rounded, 'No execution audit logs recorded yet.'));
     }
-    return ListView.separated(
-      padding: const EdgeInsets.all(16),
-      itemCount: _logs.length,
-      separatorBuilder: (_, _) => const SizedBox(height: 8),
-      itemBuilder: (_, i) {
-        final log = _logs[i];
-        return Container(
-          padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(
-            color: tokens.surfaceCard,
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: tokens.borderSubtle),
-          ),
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
           child: Row(
             children: [
               Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(log.actionSummary, style: TextStyle(fontWeight: FontWeight.w700, fontSize: 12.5, color: tokens.textPrimary)),
-                    Text('${log.triggerEvent} • ${log.status}', style: TextStyle(fontSize: 11, color: tokens.textSecondary)),
-                  ],
+                child: Text(
+                  '${_logs.length} recent logs (auto-capped on Hub)',
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: tokens.textSecondary),
                 ),
               ),
-              SettingsStatusChip(
-                label: '${log.latencyMs}ms',
-                color: tokens.bluePrimary,
-                background: tokens.iconBgBlue,
+              _buildCardActionButton(
+                tokens: tokens,
+                icon: Icons.delete_sweep_rounded,
+                label: 'Clear Logs',
+                color: const Color(0xFFEF4444),
+                onTap: () async {
+                  final ok = await widget.repository.clearExecutionLogs(hubHostname: widget.hubState.hostname);
+                  await _loadAll();
+                  if (mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text(ok ? 'Hub execution logs cleared.' : 'Failed to clear logs.'),
+                        behavior: SnackBarBehavior.floating,
+                      ),
+                    );
+                  }
+                },
               ),
             ],
           ),
-        );
-      },
+        ),
+        Expanded(
+          child: ListView.separated(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+            itemCount: _logs.length,
+            separatorBuilder: (_, _) => const SizedBox(height: 8),
+            itemBuilder: (_, i) {
+              final log = _logs[i];
+              return Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: tokens.surfaceCard,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: tokens.borderSubtle),
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(log.actionSummary, style: TextStyle(fontWeight: FontWeight.w700, fontSize: 12.5, color: tokens.textPrimary)),
+                          const SizedBox(height: 2),
+                          Text('${log.triggerEvent} • ${log.status}', style: TextStyle(fontSize: 11, color: tokens.textSecondary)),
+                        ],
+                      ),
+                    ),
+                    SettingsStatusChip(
+                      label: '${log.latencyMs}ms',
+                      color: tokens.bluePrimary,
+                      background: tokens.iconBgBlue,
+                    ),
+                  ],
+                ),
+              );
+            },
+          ),
+        ),
+      ],
     );
   }
 

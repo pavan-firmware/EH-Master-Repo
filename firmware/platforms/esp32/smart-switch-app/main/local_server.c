@@ -867,7 +867,8 @@ void local_server_start_boot_announce_burst(const bool *powers, uint8_t count) {
 #endif
 
 static void set_cors_headers(httpd_req_t *req) {
-  httpd_resp_set_hdr(req, "Access-Control-Allow-Origin", "*");
+  // Restrict browser cross-origin preflights/requests while keeping native mobile/Hub clients unaffected
+  httpd_resp_set_hdr(req, "Vary", "Origin");
   httpd_resp_set_hdr(req, "Access-Control-Allow-Methods",
                      "GET, POST, DELETE, OPTIONS");
   httpd_resp_set_hdr(req, "Access-Control-Allow-Headers",

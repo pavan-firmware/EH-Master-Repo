@@ -1,7 +1,6 @@
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
-import 'package:shared_preferences/shared_preferences.dart';
 import '../api/api_client.dart';
 import '../config/app_config.dart';
 import '../models/reliability_models.dart';
@@ -52,12 +51,6 @@ class ReliabilityService extends ChangeNotifier {
     String? token = tokenProvider?.call();
     if (token == null && ApiClient.defaultTokenProvider != null) {
       token = await ApiClient.defaultTokenProvider!();
-    }
-    if (token == null) {
-      try {
-        final prefs = await SharedPreferences.getInstance().timeout(const Duration(milliseconds: 100));
-        token = prefs.getString('auth_access_token');
-      } catch (_) {}
     }
     return {
       'Content-Type': 'application/json',

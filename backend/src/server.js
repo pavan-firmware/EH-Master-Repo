@@ -51,14 +51,47 @@ const { loadAndValidateConfig } = require('./config/runtime-config');
  * @param {Object} [options]
  * @returns {http.Server}
  */
+function resolveJwtKeyPair(config = {}, options = {}) {
+  if (options.privateKey && options.publicKey) {
+    return { privateKey: options.privateKey, publicKey: options.publicKey };
+  }
+  const privPath = config.jwtPrivateKeyPath || path.resolve(process.cwd(), 'backend/var/keys/jwt-private.pem');
+  const pubPath = config.jwtPublicKeyPath || path.resolve(process.cwd(), 'backend/var/keys/jwt-public.pem');
+  try {
+    if (fs.existsSync(privPath) && fs.existsSync(pubPath)) {
+      return {
+        privateKey: fs.readFileSync(privPath, 'utf8'),
+        publicKey: fs.readFileSync(pubPath, 'utf8'),
+      };
+    }
+    if (process.env.NODE_ENV !== 'production' && process.env.NODE_ENV !== 'test') {
+      fs.mkdirSync(path.dirname(privPath), { recursive: true });
+      const kp = crypto.generateKeyPairSync('rsa', {
+        modulusLength: 2048,
+        publicKeyEncoding: { type: 'spki', format: 'pem' },
+        privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+      });
+      fs.writeFileSync(privPath, kp.privateKey, { mode: 0o600 });
+      fs.writeFileSync(pubPath, kp.publicKey, { mode: 0o644 });
+      return kp;
+    }
+  } catch (err) {
+    console.warn('[EH Home Server] Could not load/persist JWT RSA key files:', err.message);
+  }
+  return {};
+}
+
 function createServer(appInstance = null, options = {}) {
   // Enforce production config pre-flight validation
   const validation = loadAndValidateConfig(process.env, {
     throwOnFailure: process.env.NODE_ENV === 'production'
   });
 
+  const jwtKeys = resolveJwtKeyPair(validation.config, options);
+
   const appOpts = {
     startWorkers: true,
+    ...jwtKeys,
     ...options,
     config: validation.config
   };

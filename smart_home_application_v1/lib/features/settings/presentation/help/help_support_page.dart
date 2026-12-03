@@ -201,7 +201,11 @@ class _HelpSupportPageState extends State<HelpSupportPage> {
               actionLabel: 'Contact support',
               onAction: () => Navigator.push(
                 context,
-                MaterialPageRoute(builder: (_) => const SupportRequestPage()),
+                MaterialPageRoute(
+                  builder: (_) => SupportRequestPage(
+                    homeId: widget.homeController?.activeHomeId,
+                  ),
+                ),
               ),
             ),
           ],

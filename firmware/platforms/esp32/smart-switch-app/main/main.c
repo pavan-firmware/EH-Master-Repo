@@ -381,6 +381,13 @@ static void on_mqtt_disconnected(void *user_ctx) {
   app_lifecycle_set_state(APP_STATE_LOCAL_OPERATIONAL);
 }
 
+static void on_local_ota_confirm_timer(void *arg) {
+  (void)arg;
+  if (app_lifecycle_get_state() != APP_STATE_ERROR_RECOVERY) {
+    ota_manager_confirm_boot_valid();
+  }
+}
+
 static void on_wifi_connected(const char *ip_address) {
   ESP_LOGI(TAG, "WIFI_CONNECTED ip=%s", ip_address);
   ESP_LOGI(
@@ -388,6 +395,20 @@ static void on_wifi_connected(const char *ip_address) {
       "Wi-Fi connected (%s), starting Local LAN HTTP server & MQTT client...",
       ip_address);
   eh_prov1_set_state(EH_PROV1_STATE_ACTIVE);
+
+#ifdef ESP_PLATFORM
+  // Confirm OTA image valid after 30s of healthy local operation even if cloud/MQTT is offline
+  static esp_timer_handle_t s_local_ota_confirm_tmr = NULL;
+  if (!s_local_ota_confirm_tmr) {
+    const esp_timer_create_args_t ota_tmr_args = {
+        .callback = &on_local_ota_confirm_timer,
+        .name = "ota_confirm_tmr"
+    };
+    if (esp_timer_create(&ota_tmr_args, &s_local_ota_confirm_tmr) == ESP_OK) {
+      esp_timer_start_once(s_local_ota_confirm_tmr, 30ULL * 1000ULL * 1000ULL);
+    }
+  }
+#endif
 
   // 1. Start Local LAN Server immediately on port 80 (Local control works even
   // if cloud/MQTT is down)

@@ -90,6 +90,38 @@ if (!storage.getMetadata('hostname')) storage.setMetadata('hostname', HOSTNAME);
 if (!storage.getMetadata('model')) storage.setMetadata('model', 'EH-HUB-V1-PI (Raspberry Pi 3B+ Platform)');
 if (!storage.getMetadata('version')) storage.setMetadata('version', '1.1.0-plan1-sqlite');
 
+let activeLedBlinkTimer = null;
+
+function resolveHubLedPaths() {
+  for (const base of ['/sys/class/leds/ACT', '/sys/class/leds/led0']) {
+    if (fs.existsSync(path.join(base, 'trigger')) && fs.existsSync(path.join(base, 'brightness'))) {
+      return { triggerPath: path.join(base, 'trigger'), brightnessPath: path.join(base, 'brightness') };
+    }
+  }
+  return null;
+}
+
+/**
+ * Sets Pi ACT green LED according to real Hub lifecycle state:
+ * - Booting (before server.listen / on shutdown): kernel 'heartbeat'
+ * - Hub mode active, NOT set up (!isLinked): slow 'timer' blink
+ * - Hub mode active, set up (isLinked): solid ON ('none' + brightness 255)
+ */
+function applyHubStatusLed() {
+  try {
+    if (activeLedBlinkTimer) return; // Don't interrupt an active identify beacon
+    const paths = resolveHubLedPaths();
+    if (!paths) return;
+    const isLinked = Boolean(storage.getMetadata('homeId', null));
+    if (isLinked) {
+      fs.writeFileSync(paths.triggerPath, 'none\n');
+      fs.writeFileSync(paths.brightnessPath, '255\n');
+    } else {
+      fs.writeFileSync(paths.triggerPath, 'timer\n');
+    }
+  } catch (_) {}
+}
+
 // Runtime Metrics in RAM
 const hubRuntimeState = {
   startTime: Date.now(),
@@ -172,11 +204,41 @@ function extractRequestToken(req) {
   return typeof xTok === 'string' ? xTok.trim() : '';
 }
 
+function sanitizeMetadataForResponse(meta = {}) {
+  const out = {};
+  const secretKeys = new Set(['hubAccessToken', 'claimToken', 'cloudHubSecret']);
+  for (const [k, v] of Object.entries(meta || {})) {
+    if (secretKeys.has(k)) {
+      out[k] = '[REDACTED]';
+    } else if (k === 'homeAssistantMqtt' && v && typeof v === 'object') {
+      out[k] = { ...v, ...(v.password ? { password: '[REDACTED]' } : {}) };
+    } else {
+      out[k] = v;
+    }
+  }
+  return out;
+}
+
+function safeFirmwarePath(rawFilename) {
+  const cleanName = path.basename(decodeURIComponent(String(rawFilename || '')));
+  if (!cleanName || cleanName === '.' || cleanName === '..' || cleanName !== decodeURIComponent(String(rawFilename || '')).replace(/^\/+/, '')) {
+    return null;
+  }
+  const baseDir = path.resolve(FIRMWARE_DIR);
+  const resolved = path.resolve(baseDir, cleanName);
+  if (!resolved.startsWith(baseDir + path.sep)) {
+    return null;
+  }
+  return { filename: cleanName, filePath: resolved };
+}
+
 function verifyHubAuth(req, res) {
   const configuredToken = storage.getMetadata('hubAccessToken', null);
   if (!configuredToken) return true; // Unlinked / legacy pre-token migration
   const supplied = extractRequestToken(req);
-  if (!supplied || supplied !== configuredToken) {
+  const a = Buffer.from(String(supplied || ''), 'utf8');
+  const b = Buffer.from(String(configuredToken), 'utf8');
+  if (a.length === 0 || a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
     sendJson(res, 401, {
       status: 'error',
       error: 'Unauthorized: Valid Hub access token required',
@@ -193,7 +255,12 @@ function requiresHubAuth(method, pathname) {
   }
   if (pathname.startsWith('/api/v1/ota/firmware/')) return false; // ESP32 OTA binary pull
   if (method === 'GET') {
-    return pathname === '/api/v1/hub/backup' || pathname === '/api/v1/hub/backups' || pathname === '/api/v1/hub/diagnostics/export';
+    return (
+      pathname === '/api/v1/hub/backup' ||
+      pathname === '/api/v1/hub/backups' ||
+      pathname === '/api/v1/hub/diagnostics/export' ||
+      pathname === '/api/v1/hub/storage/stats'
+    );
   }
   return true; // All mutating POST/PUT/PATCH/DELETE endpoints on linked Hub
 }
@@ -266,7 +333,7 @@ const server = http.createServer((req, res) => {
     });
   }
 
-  // GET /api/v1/hub/storage/stats - Storage Engine Diagnostics
+  // GET /api/v1/hub/storage/stats - Storage Engine Diagnostics (authenticated & redacted)
   if (req.method === 'GET' && pathname === '/api/v1/hub/storage/stats') {
     return sendJson(res, 200, {
       status: 'ok',
@@ -275,7 +342,7 @@ const server = http.createServer((req, res) => {
       devicesCount: storage.getDevices().length,
       routinesCount: storage.getRoutines().length,
       activeTimersCount: storage.getActiveTimers().length,
-      metadata: storage.getAllMetadata(),
+      metadata: sanitizeMetadataForResponse(storage.getAllMetadata()),
     });
   }
 
@@ -289,6 +356,21 @@ const server = http.createServer((req, res) => {
         if (!payload.homeId) {
           return sendJson(res, 400, { error: 'homeId is required' });
         }
+        const existingHome = storage.getMetadata('homeId', null);
+        const existingToken = storage.getMetadata('hubAccessToken', null);
+        if (existingHome && existingToken) {
+          const suppliedTok = extractRequestToken(req);
+          const submittedPin = (payload.pin || '').toString().trim().replace(/[-\s]/g, '');
+          const pinMatch = submittedPin.length === 6 && submittedPin === getOrGenerateHubPin();
+          const tokMatch = suppliedTok && suppliedTok.length === existingToken.length &&
+            crypto.timingSafeEqual(Buffer.from(suppliedTok, 'utf8'), Buffer.from(existingToken, 'utf8'));
+          if (!pinMatch && !tokMatch) {
+            return sendJson(res, 401, {
+              status: 'error',
+              error: 'Hub is already linked. Provide existing Hub Bearer token or setup PIN to re-link.',
+            });
+          }
+        }
         storage.setMetadata('homeId', payload.homeId);
         const claimToken = payload.token || crypto.randomBytes(16).toString('hex');
         const hubAccessToken = payload.accessToken || payload.hubAccessToken || crypto.randomBytes(24).toString('hex');
@@ -298,6 +380,7 @@ const server = http.createServer((req, res) => {
         if (payload.cloudUrl) storage.setMetadata('cloudUrl', payload.cloudUrl);
         if (payload.cloudHubSecret) storage.setMetadata('cloudHubSecret', payload.cloudHubSecret);
         console.log(`[Hub] Successfully linked to Home: ${payload.homeId} (Storage: ${storage.type})`);
+        applyHubStatusLed();
         return sendJson(res, 200, {
           status: 'ok',
           message: 'Hub successfully linked to Home',
@@ -619,6 +702,7 @@ const server = http.createServer((req, res) => {
     storage.setMetadata('claimToken', null);
     storage.setMetadata('hubAccessToken', null);
     storage.setMetadata('linkedAt', null);
+    applyHubStatusLed();
     return sendJson(res, 200, { status: 'ok', message: 'Hub unlinked successfully' });
   }
 
@@ -1005,6 +1089,12 @@ const server = http.createServer((req, res) => {
     return sendJson(res, 200, { status: 'ok', logs });
   }
 
+  // DELETE /api/v1/rules/logs - Clear automation execution audit logs
+  if (req.method === 'DELETE' && pathname === '/api/v1/rules/logs') {
+    storage.clearExecutionLogs();
+    return sendJson(res, 200, { status: 'ok', cleared: true });
+  }
+
   // POST /api/v1/hub/events - Incoming device state change for Event Bus
   if (req.method === 'POST' && pathname === '/api/v1/hub/events') {
     let body = '';
@@ -1026,7 +1116,6 @@ const server = http.createServer((req, res) => {
   }
 
   // Physical Status LED Flash (ACT/led0 LED on Raspberry Pi / SBC)
-  let activeLedBlinkTimer = null;
   function flashStatusLed(durationSec = 5) {
     try {
       const triggerPaths = [
@@ -1058,7 +1147,7 @@ const server = http.createServer((req, res) => {
               if (Date.now() >= endAt) {
                 clearInterval(activeLedBlinkTimer);
                 activeLedBlinkTimer = null;
-                fs.writeFileSync(triggerPath, prevTrigger);
+                applyHubStatusLed();
                 return;
               }
               on = !on;
@@ -1081,19 +1170,22 @@ const server = http.createServer((req, res) => {
 
   // Persistent 6-Digit Hub Setup PIN
   function getOrGenerateHubPin() {
+    if (process.env.EH_HUB_SETUP_PIN && /^\d{6}$/.test(process.env.EH_HUB_SETUP_PIN.trim())) {
+      return process.env.EH_HUB_SETUP_PIN.trim();
+    }
     const pinPath = path.join(DATA_DIR, 'hub-pin.txt');
     try {
       if (fs.existsSync(pinPath)) {
         const pin = fs.readFileSync(pinPath, 'utf8').trim();
-        if (pin.length === 6) return pin;
+        if (/^\d{6}$/.test(pin)) return pin;
       }
     } catch (_) {}
-    const defaultPin = '842109';
+    const generatedPin = String(crypto.randomInt(100000, 1000000));
     try {
       fs.mkdirSync(DATA_DIR, { recursive: true });
-      fs.writeFileSync(pinPath, defaultPin, 'utf8');
+      fs.writeFileSync(pinPath, generatedPin, { encoding: 'utf8', mode: 0o600 });
     } catch (_) {}
-    return defaultPin;
+    return generatedPin;
   }
 
   // POST /api/v1/hub/identify - Flash LED Beacon for physical location verification
@@ -1120,13 +1212,15 @@ const server = http.createServer((req, res) => {
         const isValid = (submittedPin === actualPin);
         if (isValid) {
           console.log('[Hub] PIN verified successfully for claim handshake');
+          const existingToken = storage.getMetadata('hubAccessToken', null);
           return sendJson(res, 200, {
             status: 'ok',
             verified: true,
+            ...(existingToken ? { hubAccessToken: existingToken } : {}),
             message: 'Hub PIN authentication successful',
           });
         }
-        console.warn(`[Hub] Invalid PIN submitted: ${submittedPin} (expected ${actualPin})`);
+        console.warn('[Hub] Invalid PIN submitted during claim verification');
         return sendJson(res, 401, {
           status: 'error',
           verified: false,
@@ -1143,6 +1237,9 @@ const server = http.createServer((req, res) => {
   if (req.method === 'POST' && pathname === '/api/v1/hub/network/reset') {
     storage.clearDevices();
     broadcastDiscovery();
+    // Burst repeat UDP beacons over the next second so ESP32 switches re-announce quickly
+    setTimeout(() => broadcastDiscovery(), 400).unref();
+    setTimeout(() => broadcastDiscovery(), 1200).unref();
     console.log('[Hub] Mesh network reset. Subnet re-scan broadcast initiated.');
     return sendJson(res, 200, {
       status: 'ok',
@@ -1158,15 +1255,24 @@ const server = http.createServer((req, res) => {
       message: 'Hub Core reboot initiated. Daemon restarting...',
     });
     setTimeout(() => {
-      hubRuntimeState.startTime = Date.now();
-      console.log('[Hub] Core reboot completed cleanly in-process.');
-    }, 500);
+      if (process.env.INVOCATION_ID || process.env.EH_HUB_REAL_REBOOT === 'true') {
+        try {
+          const paths = resolveHubLedPaths();
+          if (paths) fs.writeFileSync(paths.triggerPath, 'heartbeat\n');
+        } catch (_) {}
+        process.exit(0); // systemd Restart=always cleanly restarts eh-hub.service
+      } else {
+        hubRuntimeState.startTime = Date.now();
+        console.log('[Hub] Core reboot completed cleanly in-process.');
+      }
+    }, 350);
     return;
   }
 
   // POST /api/v1/hub/factory-reset - Factory Reset Hub (wipes tokens, devices, unlinks)
   if (req.method === 'POST' && pathname === '/api/v1/hub/factory-reset') {
     storage.wipeAll();
+    applyHubStatusLed();
     console.log('[Hub] Factory reset executed. All storage wiped to out-of-box defaults.');
     return sendJson(res, 200, {
       status: 'ok',
@@ -1318,10 +1424,14 @@ const server = http.createServer((req, res) => {
     req.on('end', () => {
       try {
         const payload = JSON.parse(body || '{}');
-        const model = payload.model || 'eh-smart-switch';
-        const version = payload.version || '1.0.0';
-        const filename = payload.filename || `${model}-${version}.bin`;
-        const filePath = path.join(FIRMWARE_DIR, filename);
+        const model = String(payload.model || 'eh-smart-switch').replace(/[^a-zA-Z0-9._-]/g, '-');
+        const version = String(payload.version || '1.0.0').replace(/[^a-zA-Z0-9._-]/g, '-');
+        const requestedName = payload.filename || `${model}-${version}.bin`;
+        const safe = safeFirmwarePath(requestedName);
+        if (!safe) {
+          return sendJson(res, 400, { error: 'Invalid firmware filename' });
+        }
+        const { filename, filePath } = safe;
 
         let binaryBuffer;
         if (payload.base64Data) {
@@ -1378,8 +1488,11 @@ const server = http.createServer((req, res) => {
   // GET /api/v1/ota/firmware/:filename - High-speed binary delivery over local LAN
   const otaMatch = pathname.match(/^\/api\/v1\/ota\/firmware\/([^/]+)$/);
   if (req.method === 'GET' && otaMatch) {
-    const filename = decodeURIComponent(otaMatch[1]);
-    const filePath = path.join(FIRMWARE_DIR, filename);
+    const safe = safeFirmwarePath(otaMatch[1]);
+    if (!safe) {
+      return sendJson(res, 400, { error: 'Invalid firmware binary path' });
+    }
+    const { filename, filePath } = safe;
     if (!fs.existsSync(filePath)) {
       return sendJson(res, 404, { error: `Firmware binary ${filename} not found in local stage` });
     }
@@ -1719,6 +1832,7 @@ const server = http.createServer((req, res) => {
         const payload = JSON.parse(body || '{}');
         const id = `bk_${Date.now()}`;
         const snapshot = storage.exportSnapshot();
+        snapshot.metadata = sanitizeMetadataForResponse(snapshot.metadata);
         snapshot.label = String(payload.label || `Snapshot ${new Date().toLocaleString()}`).trim();
         fs.writeFileSync(path.join(getBackupDir(), `${id}.json`), JSON.stringify(snapshot, null, 2), 'utf8');
         return sendJson(res, 200, {
@@ -1750,7 +1864,7 @@ const server = http.createServer((req, res) => {
     if (req.method === 'POST' && action === 'restore') {
       try {
         const snapshot = JSON.parse(fs.readFileSync(filePath, 'utf8'));
-        storage.restoreSnapshot(snapshot);
+        restoreSnapshotPreservingSecrets(snapshot);
         return sendJson(res, 200, { status: 'ok', restored: true, id: bkId });
       } catch (err) {
         return sendJson(res, 400, { error: 'Invalid backup snapshot' });
@@ -1758,13 +1872,38 @@ const server = http.createServer((req, res) => {
     }
   }
 
+  function restoreSnapshotPreservingSecrets(snapshot) {
+    const prevMeta = storage.getAllMetadata() || {};
+    const cloned = JSON.parse(JSON.stringify(snapshot || {}));
+    if (cloned.metadata && typeof cloned.metadata === 'object') {
+      for (const secretKey of ['hubAccessToken', 'claimToken', 'cloudHubSecret']) {
+        if (cloned.metadata[secretKey] === '[REDACTED]') {
+          if (prevMeta[secretKey] !== undefined) {
+            cloned.metadata[secretKey] = prevMeta[secretKey];
+          } else {
+            delete cloned.metadata[secretKey];
+          }
+        }
+      }
+      if (cloned.metadata.homeAssistantMqtt && cloned.metadata.homeAssistantMqtt.password === '[REDACTED]') {
+        if (prevMeta.homeAssistantMqtt?.password !== undefined) {
+          cloned.metadata.homeAssistantMqtt.password = prevMeta.homeAssistantMqtt.password;
+        } else {
+          delete cloned.metadata.homeAssistantMqtt.password;
+        }
+      }
+    }
+    storage.restoreSnapshot(cloned);
+  }
+
   // -------------------------------------------------------------------------
   // Hub Backup, Restore & One-Click Diagnostics Export
   // -------------------------------------------------------------------------
 
-  // GET /api/v1/hub/backup - Full database snapshot export
+  // GET /api/v1/hub/backup - Full database snapshot export (secrets redacted)
   if (req.method === 'GET' && pathname === '/api/v1/hub/backup') {
     const snapshot = storage.exportSnapshot();
+    snapshot.metadata = sanitizeMetadataForResponse(snapshot.metadata);
     return sendJson(res, 200, {
       status: 'ok',
       backup: snapshot,
@@ -1780,7 +1919,7 @@ const server = http.createServer((req, res) => {
       try {
         const payload = JSON.parse(body || '{}');
         const snapshot = payload.backup || payload;
-        storage.restoreSnapshot(snapshot);
+        restoreSnapshotPreservingSecrets(snapshot);
         return sendJson(res, 200, {
           status: 'ok',
           message: 'Hub configuration restored successfully',
@@ -2153,7 +2292,7 @@ server.listen(PORT, '0.0.0.0', () => {
   deviceWatchdogTimer = setInterval(runStaleDeviceWatchdog, 3000);
   if (typeof deviceWatchdogTimer.unref === 'function') deviceWatchdogTimer.unref();
 
-  udpSocket.bind(UDP_PORT, () => {
+    udpSocket.bind(UDP_PORT, () => {
     try {
       udpSocket.setBroadcast(true);
     } catch (_) {}
@@ -2162,10 +2301,17 @@ server.listen(PORT, '0.0.0.0', () => {
     // Schedule periodic discovery every 15s for fast mobile Hub discovery
     setInterval(broadcastDiscovery, 15000);
   });
+
+  // Transition green LED from booting heartbeat -> Hub ready (blink if unlinked, solid if linked)
+  applyHubStatusLed();
 });
 
 process.on('SIGTERM', () => {
   console.log('[Hub] Shutting down gracefully...');
+  try {
+    const paths = resolveHubLedPaths();
+    if (paths) fs.writeFileSync(paths.triggerPath, 'heartbeat\n');
+  } catch (_) {}
   if (deviceWatchdogTimer) clearInterval(deviceWatchdogTimer);
   cloudBridge.stop();
   scheduler.stop();

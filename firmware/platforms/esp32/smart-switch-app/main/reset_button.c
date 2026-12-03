@@ -12,6 +12,7 @@
 #ifdef ESP_PLATFORM
 #include "esp_log.h"
 #include "esp_system.h"
+#include "nvs.h"
 #include "driver/gpio.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -70,8 +71,21 @@ static void execute_factory_reset_and_reboot(void)
     // 4. Clear persisted relay states back to fresh default (all OFF)
     relay_manager_clear_persisted_states();
 
-    // 5. Clear all persisted edge routines from NVS flash
+    // 5. Clear all persisted edge routines, peer rules, and switch config from NVS flash
     edge_routine_engine_clear_all();
+#ifdef ESP_PLATFORM
+    {
+        static const char* const namespaces[] = {"eh_peer_rules", "switch_cfg"};
+        for (size_t i = 0; i < sizeof(namespaces) / sizeof(namespaces[0]); ++i) {
+            nvs_handle_t h;
+            if (nvs_open(namespaces[i], NVS_READWRITE, &h) == ESP_OK) {
+                nvs_erase_all(h);
+                nvs_commit(h);
+                nvs_close(h);
+            }
+        }
+    }
+#endif
 
     // 6. Custom callback if registered
     if (s_reset_cb) {

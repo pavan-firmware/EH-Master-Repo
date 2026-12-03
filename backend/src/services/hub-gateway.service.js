@@ -25,11 +25,18 @@ class HubGatewayService {
     this.streamSubscribers = new Map(); // hubId -> Set<res>
   }
 
-  registerHub({ hubId, homeId, hostname, model, version, ipAddress, capabilities, devicesCount }) {
+  registerHub({ hubId, homeId, hostname, model, version, ipAddress, capabilities, devicesCount, providedSecret = null }) {
     if (!hubId || !homeId) {
       throw new Error('hubId and homeId are required to register a Hub');
     }
     const existing = this.hubs.get(hubId);
+    if (existing) {
+      if (existing.hubSecret && providedSecret !== existing.hubSecret) {
+        const err = new Error('Invalid Hub secret for existing Hub registration');
+        err.statusCode = 401;
+        throw err;
+      }
+    }
     const hubSecret = existing?.hubSecret || crypto.randomBytes(24).toString('hex');
     const nowIso = new Date().toISOString();
     const record = {
@@ -48,6 +55,17 @@ class HubGatewayService {
     };
     this.hubs.set(hubId, record);
     return record;
+  }
+
+  verifyHubSecret(hubId, secret) {
+    const hub = this.hubs.get(hubId);
+    if (!hub) return { valid: false, statusCode: 404, error: `Hub ${hubId} not registered` };
+    if (!hub.hubSecret) return { valid: true, hub };
+    if (!secret || typeof secret !== 'string' || secret.length !== hub.hubSecret.length) {
+      return { valid: false, statusCode: 401, error: 'Invalid or missing X-Hub-Secret' };
+    }
+    const ok = crypto.timingSafeEqual(Buffer.from(secret, 'utf8'), Buffer.from(hub.hubSecret, 'utf8'));
+    return ok ? { valid: true, hub } : { valid: false, statusCode: 401, error: 'Invalid X-Hub-Secret' };
   }
 
   listHubsForHome(homeId) {
@@ -130,21 +148,32 @@ class HubGatewayService {
       hub.devicesCount = body.devices.length;
     }
 
-    // 1. Reconcile offline device states back into Cloud event bus
+    // 1. Reconcile offline device states back into Cloud state repo & event bus
     const reconciledDevices = [];
     if (Array.isArray(body.devices)) {
       for (const d of body.devices) {
         if (!d || !d.id) continue;
         reconciledDevices.push(d.id);
-        if (this.eventBus) {
-          this.eventBus.emit('device.state', {
-            homeId: hub.homeId,
-            deviceId: d.id,
-            online: Boolean(d.online),
-            channels: d.channels || {},
-            source: 'hub-reconcile',
-            timestamp: d.lastSeenAt || hub.lastHeartbeatAt,
-          });
+        if (this.deviceStateRepo && typeof this.deviceStateRepo.updateDeviceConnection === 'function') {
+          try {
+            await this.deviceStateRepo.updateDeviceConnection(d.id, d.online ? 'ONLINE' : 'OFFLINE');
+          } catch (_) {}
+        }
+        if (this.eventBus && typeof this.eventBus.publish === 'function') {
+          try {
+            this.eventBus.publish({
+              homeId: hub.homeId,
+              type: 'device.state',
+              deviceId: d.id,
+              payload: {
+                deviceId: d.id,
+                online: Boolean(d.online),
+                channels: d.channels || {},
+                source: 'hub-reconcile',
+                timestamp: d.lastSeenAt || hub.lastHeartbeatAt,
+              },
+            });
+          } catch (_) {}
         }
       }
     }

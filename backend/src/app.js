@@ -160,6 +160,7 @@ const { FleetAdminApiRouter } = require('./api/fleet-admin.router');
 const { ObservabilityApiRouter } = require('./api/observability.router');
 const { HubGatewayService } = require('./services/hub-gateway.service');
 const { HubApiRouter } = require('./api/hub.router');
+const { RealtimeStreamRouter } = require('./api/realtime-stream.router');
 const { DeviceTrustService } = require('./services/device-trust.service');
 const { RecoveryService } = require('./services/recovery.service');
 const { OperationalReadinessService } = require('./services/operational-readiness.service');
@@ -209,7 +210,6 @@ const PUBLIC_ROUTES = [
   'POST /api/v1/products/compatibility',
   'GET /api/v1/capabilities',
   'GET /api/v1/ota/check',
-  'POST /api/v1/ota/operations',
   'GET /api/v1/operations/health'
 ];
 
@@ -223,7 +223,8 @@ function isPublicRoute(method, pathname) {
     pathname.startsWith('/api/v1/capabilities/') ||
     pathname.startsWith('/api/v1/ota/manifests/') ||
     pathname.startsWith('/api/v1/ota/binaries/') ||
-    (pathname.startsWith('/api/v1/hubs/') && pathname.endsWith('/stream'))
+    (pathname.startsWith('/api/v1/hubs/') && pathname.endsWith('/stream')) ||
+    /^\/api\/v1\/homes\/[^/]+\/stream$/.test(pathname)
   )) {
     return true;
   }
@@ -231,9 +232,6 @@ function isPublicRoute(method, pathname) {
     pathname === '/api/v1/hubs/register' ||
     (pathname.startsWith('/api/v1/hubs/') && pathname.endsWith('/sync'))
   )) {
-    return true;
-  }
-  if (method === 'POST' && pathname === '/api/v1/ota/releases') {
     return true;
   }
   return false;
@@ -1017,7 +1015,13 @@ function createApp(options = {}) {
     deviceStateRepo,
     firmwareRepo,
   });
-  const hubApiRouter = new HubApiRouter(hubGatewayService);
+  const hubApiRouter = new HubApiRouter(hubGatewayService, homeAuthService);
+  const realtimeStreamRouter = new RealtimeStreamRouter({
+    eventBus,
+    authService,
+    homeAuthService,
+  });
+  const supportTickets = [];
 
   /**
    * Main Request Handler
@@ -1031,6 +1035,14 @@ function createApp(options = {}) {
     }
 
     try {
+      // Strip spoofable internal role/user override headers from external HTTP callers
+      if (req.headers) {
+        delete req.headers['x-admin-role'];
+        delete req.headers['x-operator-role'];
+        delete req.headers['x-diagnostic-role'];
+        delete req.headers['x-user-role'];
+        delete req.headers['x-user-id'];
+      }
       const parsedUrl = new URL(req.url, 'http://127.0.0.1');
       const pathname = parsedUrl.pathname;
       const method = req.method.toUpperCase();
@@ -1048,13 +1060,12 @@ function createApp(options = {}) {
       return res.end();
     }
 
-    // 0. Operational Readiness & Health Probes
+    // 0. Public Operational Readiness & Health Probes
     if (
       pathname === '/health' ||
       pathname === '/api/v1/health' ||
       pathname.startsWith('/health/') ||
-      pathname.startsWith('/api/v1/health/') ||
-      pathname.startsWith('/api/v1/admin/operations/')
+      pathname.startsWith('/api/v1/health/')
     ) {
       const probeResult = await operationalReadinessRouter.handle(method, pathname, {}, req.headers, query);
       if (probeResult) {
@@ -1092,6 +1103,19 @@ function createApp(options = {}) {
       }
     }
 
+    // 4.2. Route Authenticated Admin Operations & Diagnostics (after Bearer JWT verification)
+    if (pathname.startsWith('/api/v1/admin/operations/')) {
+      const trustedOpsHeaders = {
+        ...req.headers,
+        ...(req.user ? { 'x-user-id': req.user.id, 'x-user-role': req.user.role || 'USER' } : {})
+      };
+      const opsProbeResult = await operationalReadinessRouter.handle(method, pathname, body, trustedOpsHeaders, query);
+      if (opsProbeResult) {
+        metricsService.recordApiRequest({ method, route: pathname, statusCode: opsProbeResult.status, durationMs: Date.now() - startTime });
+        return sendJsonResponse(res, opsProbeResult.status, opsProbeResult.body);
+      }
+    }
+
     // 4.5. Route to Account Router (requires auth)
     if (pathname.startsWith('/api/v1/account')) {
       const actorContext = { userId: req.user ? req.user.id : null };
@@ -1122,6 +1146,24 @@ function createApp(options = {}) {
       const deviceMatch = pathname.match(/^\/api\/v1\/devices\/([^\/]+)/);
       if (deviceMatch && deviceMatch[1] && deviceMatch[1] !== 'register' && deviceMatch[1] !== 'confirm-provisioning' && !pathname.endsWith('/claim') && !pathname.endsWith('/unclaim')) {
         deviceIdParam = deviceMatch[1];
+      }
+
+      if (!homeIdParam && pathname === '/api/v1/devices/register' && body && body.homeId) {
+        homeIdParam = body.homeId;
+      }
+
+      // Enforce membership on standalone /api/v1/rooms/:roomId mutations (prevent cross-home IDOR)
+      const standaloneRoomMatch = pathname.match(/^\/api\/v1\/rooms\/([^\/]+)$/);
+      if (!homeIdParam && standaloneRoomMatch && (method === 'PATCH' || method === 'DELETE')) {
+        const targetRoom = await roomService.getRoom(standaloneRoomMatch[1]);
+        if (!targetRoom) {
+          return sendJsonResponse(res, 404, {
+            success: false,
+            error: { code: 'NOT_FOUND', message: `Room ${standaloneRoomMatch[1]} not found` },
+            timestamp: new Date().toISOString()
+          });
+        }
+        homeIdParam = targetRoom.home_id;
       }
 
       if (pathname === '/api/v1/commands/send') {
@@ -1336,19 +1378,35 @@ function createApp(options = {}) {
       }
     }
 
-    // 8.79. Resolve home ownership/admin authorization for user
-    if (req.user && req.user.id && homeRepo) {
-      const currentRole = (req.user.role || '').toUpperCase();
-      if (currentRole !== 'ADMIN' && currentRole !== 'SUPERADMIN' && currentRole !== 'OWNER') {
-        try {
-          const memberships = await homeRepo.getMembershipsForUser(req.user.id);
-          if (memberships && memberships.some(m => {
-            const r = (m.role || '').toUpperCase();
-            return r === 'OWNER' || r === 'ADMIN';
-          })) {
-            req.user.role = 'OWNER';
-          }
-        } catch (_) {}
+    // 8.79. Authenticated Support Tickets
+    if (pathname === '/api/v1/support/tickets') {
+      if (!req.user || !req.user.id) {
+        return sendJsonResponse(res, 401, { success: false, error: { code: 'UNAUTHORIZED', message: 'Authentication required' } });
+      }
+      if (method === 'GET') {
+        const mine = supportTickets.filter(t => t.userId === req.user.id);
+        return sendJsonResponse(res, 200, { success: true, data: mine });
+      }
+      if (method === 'POST') {
+        const subject = (body.subject || '').toString().trim();
+        const message = (body.message || '').toString().trim();
+        if (!subject || !message) {
+          return sendJsonResponse(res, 400, { success: false, error: { code: 'INVALID_INPUT', message: 'subject and message are required' } });
+        }
+        const ticket = {
+          id: `tkt_${crypto.randomBytes(6).toString('hex')}`,
+          userId: req.user.id,
+          email: req.user.email || null,
+          category: (body.category || 'general').toString(),
+          subject,
+          message,
+          diagnostics: body.diagnostics || null,
+          status: 'OPEN',
+          createdAt: new Date().toISOString(),
+        };
+        supportTickets.unshift(ticket);
+        if (supportTickets.length > 500) supportTickets.pop();
+        return sendJsonResponse(res, 201, { success: true, data: ticket });
       }
     }
 
@@ -1496,13 +1554,20 @@ function createApp(options = {}) {
       }
     }
 
+    // 8.94. Mount Home Realtime SSE Stream (/api/v1/homes/:homeId/stream)
+    const homeStreamMatch = pathname.match(/^\/api\/v1\/homes\/([^/]+)\/stream$/);
+    if (method === 'GET' && homeStreamMatch) {
+      req._queryParams = query;
+      return realtimeStreamRouter.handleStream(req, res, decodeURIComponent(homeStreamMatch[1]));
+    }
+
     // 8.95. Route to Cloud <-> Smart Hub Gateway Router
     if (pathname === '/api/v1/hubs' || pathname.startsWith('/api/v1/hubs/')) {
       const streamMatch = pathname.match(/^\/api\/v1\/hubs\/([^/]+)\/stream$/);
       if (method === 'GET' && streamMatch) {
-        return hubApiRouter.handleStream(req, res, decodeURIComponent(streamMatch[1]));
+        return hubApiRouter.handleStream(req, res, decodeURIComponent(streamMatch[1]), query);
       }
-      const hubResult = await hubApiRouter.handle(method, pathname, body, query, req.user);
+      const hubResult = await hubApiRouter.handle(method, pathname, body, query, req.user, req.headers || {});
       if (hubResult) {
         return sendJsonResponse(res, hubResult.status, hubResult.body);
       }

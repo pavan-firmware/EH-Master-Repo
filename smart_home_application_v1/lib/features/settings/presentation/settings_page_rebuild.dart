@@ -4,22 +4,29 @@ import '../../../app/home_controller.dart';
 import '../../../app/theme_controller.dart';
 import '../../../core/api/api_client.dart';
 import '../../../core/config/app_config.dart';
+import '../../../core/models/access_control_models.dart';
 import '../../../core/models/connection_models.dart';
 import '../../../core/models/device_models.dart';
 import '../../../core/models/health_models.dart';
 import '../../../core/models/settings_models.dart';
 import '../../../core/models/update_models.dart';
+import '../../../core/repositories/cloud_account_home_repository.dart';
 import '../../../core/repositories/connection_repository.dart';
 import '../../../core/repositories/device_health_repository.dart';
+import '../../../core/repositories/factory_reset_repository.dart';
 import '../../../core/repositories/fake_home_repository.dart';
 import '../../../core/repositories/home_connection_repository.dart';
 import '../../../core/repositories/settings_repository.dart';
 import '../../../core/repositories/update_repository.dart';
 import '../../../core/services/device_storage_service.dart';
+import '../../../core/services/energy_service.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../account/presentation/account_profile_page.dart';
 import '../../auth/auth_controller.dart';
 import '../../dashboard/presentation/cloud_sync_center_sheet.dart';
 import '../../diagnostics/presentation/device_health_page.dart';
+import '../../energy/presentation/home_energy_dashboard_page.dart';
+import '../../invitations/presentation/pending_invitations_dialog.dart';
 import '../../updates/presentation/system_update_page.dart';
 import 'add_device_page.dart';
 import 'advanced_fleet_operations_page.dart';
@@ -156,11 +163,32 @@ class _SettingsPageState extends State<SettingsPage> with WidgetsBindingObserver
   }
 
   Future<(HomeSettingsData, _SystemSummary)> _buildOfflineSettingsSnapshot() async {
-    var fallbackHome = await const PreviewSettingsRepository().getHome();
-    if (widget.homeController?.activeSpaceName != null &&
-        widget.homeController!.activeSpaceName.isNotEmpty) {
-      fallbackHome = fallbackHome.copyWith(name: widget.homeController!.activeSpaceName);
-    }
+    final spaceName = widget.homeController?.activeSpaceName;
+    final resolvedHomeName = (spaceName != null && spaceName.isNotEmpty)
+        ? spaceName
+        : 'My Home';
+    final resolvedHomeId = widget.homeController?.activeHomeId ??
+        widget.homeId ??
+        'home_local';
+    final ownerLabel = widget.authController?.currentUser?.displayName ?? 'Owner';
+    final fallbackHome = HomeSettingsData(
+      id: resolvedHomeId,
+      name: resolvedHomeName,
+      ownerName: ownerLabel,
+      location: 'Local Wi-Fi',
+      timezone: 'UTC',
+      createdAt: DateTime.now(),
+      preferences: const HomePreferences(
+        temperatureUnit: 'Celsius (°C)',
+        notificationsEnabled: true,
+        timeFormat: '12-hour',
+      ),
+      connectionAvailability: widget.connectionState == HomeConnectionState.connected
+          ? HomeConnectionAvailability.connected
+          : HomeConnectionAvailability.offline,
+      connectionTransport: 'Local LAN',
+      lastChecked: DateTime.now(),
+    );
     final conn = await _loadConnectionOverviewSafe();
     final upd = await _loadUpdateSummarySafe();
     final hlth = await _loadHealthSummarySafe();
@@ -535,6 +563,30 @@ class _SettingsContent extends StatelessWidget {
             if (context.mounted) onReload();
           },
         ),
+        if (authController != null || apiClient != null) ...[
+          const SizedBox(height: 14),
+          SettingsSurface(
+            child: SettingsListItem(
+              icon: Icons.account_circle_outlined,
+              title: authController?.currentUser?.displayName ?? 'Account & profile',
+              subtitle: authController?.currentUser?.email ??
+                  'Profile, active sessions, password & security',
+              onTap: () async {
+                await Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => AccountProfilePage(
+                      repository: CloudAccountHomeRepository(effectiveClient),
+                      authController: authController,
+                    ),
+                  ),
+                );
+                if (context.mounted) onReload();
+              },
+              showDivider: false,
+            ),
+          ),
+        ],
         const SizedBox(height: 18),
         const SettingsSectionTitle('Your system'),
         SettingsSurface(
@@ -668,8 +720,45 @@ class _SettingsContent extends StatelessWidget {
                   );
                   if (context.mounted) onReload();
                 },
-                showDivider: false,
+                showDivider: authController != null || apiClient != null,
               ),
+              if (authController != null || apiClient != null)
+                FutureBuilder<List<HomeInviteItem>>(
+                  future: CloudAccountHomeRepository(effectiveClient)
+                      .listPendingInvitations()
+                      .catchError((_) => const <HomeInviteItem>[]),
+                  builder: (context, inviteSnap) {
+                    final count = inviteSnap.data?.length ?? 0;
+                    return SettingsListItem(
+                      icon: Icons.mail_outline_rounded,
+                      title: 'Pending invitations',
+                      subtitle: count > 0
+                          ? '$count pending home ${count == 1 ? 'invitation' : 'invitations'} waiting for you'
+                          : 'View invitations sent to your account',
+                      trailing: count > 0
+                          ? SettingsStatusChip(
+                              label: '$count new',
+                              color: tokens.bluePrimary,
+                              background: tokens.blueSelectedBg,
+                            )
+                          : null,
+                      onTap: () async {
+                        await showDialog<void>(
+                          context: context,
+                          builder: (_) => PendingInvitationsDialog(
+                            accountHomeRepository: CloudAccountHomeRepository(effectiveClient),
+                            onAccepted: (_) async {
+                              await homeController?.downloadCloudChanges();
+                              onReload();
+                            },
+                          ),
+                        );
+                        if (context.mounted) onReload();
+                      },
+                      showDivider: false,
+                    );
+                  },
+                ),
             ],
           ),
         ),
@@ -678,6 +767,24 @@ class _SettingsContent extends StatelessWidget {
         SettingsSurface(
           child: Column(
             children: [
+              SettingsListItem(
+                icon: Icons.bolt_rounded,
+                title: 'Energy intelligence',
+                subtitle: 'Whole-home power telemetry, trends & budget alerts',
+                onTap: () async {
+                  await Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => HomeEnergyDashboardPage(
+                        energyService: EnergyService(apiClient: effectiveClient),
+                        homeId: effectiveHomeId,
+                      ),
+                    ),
+                  );
+                  if (context.mounted) onReload();
+                },
+                showDivider: true,
+              ),
               SettingsListItem(
                 icon: Icons.cloud_sync_rounded,
                 title: 'Cloud sync & backup center',
@@ -841,7 +948,14 @@ class _SettingsContent extends StatelessWidget {
                 onTap: () async {
                   await Navigator.push(
                     context,
-                    MaterialPageRoute(builder: (_) => const FactoryResetPage()),
+                    MaterialPageRoute(
+                      builder: (_) => FactoryResetPage(
+                        repository: RealFactoryResetRepository(
+                          homeController: homeController,
+                          apiClient: effectiveClient,
+                        ),
+                      ),
+                    ),
                   );
                   if (context.mounted) onReload();
                 },

@@ -105,17 +105,7 @@ class _ConsumerDeviceAddFlowPageState extends State<ConsumerDeviceAddFlowPage> {
   }
 
   Future<void> _startCommissioning() async {
-    setState(() => _isCommissioning = true);
-
-    // Simulate multi-protocol commissioning lifecycle
-    await Future.delayed(const Duration(milliseconds: 900));
-
-    if (mounted) {
-      setState(() {
-        _isCommissioning = false;
-        _currentStep = 3; // Move to room & naming setup
-      });
-    }
+    _launchRealBleDiscovery();
   }
 
   Future<void> _finalizeOnboarding() async {
@@ -134,8 +124,6 @@ class _ConsumerDeviceAddFlowPageState extends State<ConsumerDeviceAddFlowPage> {
         'entryMode': _entryMode,
       });
     }
-
-    await Future.delayed(const Duration(milliseconds: 600));
 
     if (mounted) {
       setState(() {

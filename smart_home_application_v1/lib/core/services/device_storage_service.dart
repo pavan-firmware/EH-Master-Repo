@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/connection_models.dart';
@@ -31,15 +32,15 @@ class DeviceStorageService {
   static const String _keyPersistedHubHost = 'eh_persisted_hub_host_v1';
   static const String _keyPersistedHubToken = 'eh_persisted_hub_token_v1';
   static const String _keySavedEmail = 'eh_saved_login_email_v1';
-  static const String _keySavedPassword = 'eh_saved_login_password_v1';
+  static const String _legacyKeySavedPassword = 'eh_saved_login_password_v1';
   static const String _keyRememberMe = 'eh_remember_me_v1';
+  static const FlutterSecureStorage _secureStorage = FlutterSecureStorage();
 
   // In-memory cache for synchronous reads and instant startup
   static String? _cachedBackendUrl;
   static String? _cachedPersistedHubHost;
   static String? _cachedPersistedHubToken;
   static String? _cachedSavedEmail;
-  static String? _cachedSavedPassword;
   static bool _cachedRememberMe = true;
   static bool _cachedPendingCloudUpload = false;
   static String _cachedSyncMode = 'manual'; // 'auto' or 'manual'
@@ -119,26 +120,23 @@ class DeviceStorageService {
 
   static String? get backendUrl => _cachedBackendUrl;
   static String? get savedLoginEmail => _cachedSavedEmail;
-  static String? get savedLoginPassword => _cachedSavedPassword;
   static bool get rememberMe => _cachedRememberMe;
 
   static Future<void> saveLoginCredentials({
     required String email,
-    required String password,
+    String? password,
     required bool rememberMe,
   }) async {
-    _cachedSavedEmail = email;
-    _cachedSavedPassword = password;
+    _cachedSavedEmail = rememberMe ? email : null;
     _cachedRememberMe = rememberMe;
     try {
       final prefs = await SharedPreferences.getInstance();
+      await prefs.remove(_legacyKeySavedPassword);
       if (rememberMe) {
         await prefs.setString(_keySavedEmail, email);
-        await prefs.setString(_keySavedPassword, password);
         await prefs.setBool(_keyRememberMe, true);
       } else {
         await prefs.remove(_keySavedEmail);
-        await prefs.remove(_keySavedPassword);
         await prefs.setBool(_keyRememberMe, false);
       }
     } catch (_) {}
@@ -146,11 +144,10 @@ class DeviceStorageService {
 
   static Future<void> clearSavedLoginCredentials() async {
     _cachedSavedEmail = null;
-    _cachedSavedPassword = null;
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.remove(_keySavedEmail);
-      await prefs.remove(_keySavedPassword);
+      await prefs.remove(_legacyKeySavedPassword);
     } catch (_) {}
   }
 
@@ -176,12 +173,15 @@ class DeviceStorageService {
   static Future<void> setPersistedHubToken(String? token) async {
     _cachedPersistedHubToken = token;
     try {
-      final prefs = await SharedPreferences.getInstance();
       if (token == null || token.isEmpty) {
-        await prefs.remove(_keyPersistedHubToken);
+        await _secureStorage.delete(key: _keyPersistedHubToken);
       } else {
-        await prefs.setString(_keyPersistedHubToken, token);
+        await _secureStorage.write(key: _keyPersistedHubToken, value: token);
       }
+    } catch (_) {}
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove(_keyPersistedHubToken);
     } catch (_) {}
   }
 
@@ -204,9 +204,26 @@ class DeviceStorageService {
       final prefs = await SharedPreferences.getInstance();
       _cachedBackendUrl = prefs.getString(_keyBackendUrl);
       _cachedPersistedHubHost = prefs.getString(_keyPersistedHubHost);
-      _cachedPersistedHubToken = prefs.getString(_keyPersistedHubToken);
+      // Migrate legacy Hub LAN token & purge legacy plaintext login password
+      String? hubTok;
+      try {
+        hubTok = await _secureStorage.read(key: _keyPersistedHubToken);
+      } catch (_) {}
+      final legacyHubTok = prefs.getString(_keyPersistedHubToken);
+      if ((hubTok == null || hubTok.isEmpty) && legacyHubTok != null && legacyHubTok.isNotEmpty) {
+        hubTok = legacyHubTok;
+        try {
+          await _secureStorage.write(key: _keyPersistedHubToken, value: hubTok);
+        } catch (_) {}
+      }
+      if (prefs.containsKey(_keyPersistedHubToken)) {
+        await prefs.remove(_keyPersistedHubToken);
+      }
+      if (prefs.containsKey(_legacyKeySavedPassword)) {
+        await prefs.remove(_legacyKeySavedPassword);
+      }
+      _cachedPersistedHubToken = hubTok;
       _cachedSavedEmail = prefs.getString(_keySavedEmail);
-      _cachedSavedPassword = prefs.getString(_keySavedPassword);
       _cachedRememberMe = prefs.getBool(_keyRememberMe) ?? true;
 
       final deletedDevs = prefs.getStringList(_keyDeletedDeviceIds);
