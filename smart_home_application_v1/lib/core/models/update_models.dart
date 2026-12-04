@@ -27,6 +27,7 @@ class UpdateTarget {
     this.releaseNotes,
     this.homeId,
     this.sha256,
+    this.ed25519Signature,
     this.binarySizeBytes,
     this.whyUpdate,
     this.component,
@@ -45,6 +46,7 @@ class UpdateTarget {
   final String? releaseNotes;
   final String? homeId;
   final String? sha256;
+  final String? ed25519Signature;
   final int? binarySizeBytes;
   final String? whyUpdate;
   final String? component;

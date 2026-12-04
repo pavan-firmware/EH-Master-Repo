@@ -1633,6 +1633,7 @@ const server = http.createServer((req, res) => {
             downloadUrl: downloadUrl,
             version: payload.version || '1.1.0',
             sha256: payload.sha256 || '',
+            ed25519Signature: payload.ed25519Signature || '',
           });
 
           const otaReq = http.request({

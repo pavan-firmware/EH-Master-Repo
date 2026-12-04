@@ -17,6 +17,7 @@
 #include "lwip/sys.h"
 #include "relay_manager.h"
 #include "ota_manager.h"
+#include "lan_security.h"
 #include "reset_button.h"
 #include "switch_manager.h"
 #include "time_sync_manager.h"
@@ -203,6 +204,7 @@ static void peer_rules_load_from_nvs(void) {
 }
 
 static bool peer_rules_save_to_nvs(void) {
+  lan_security_init();
   peer_rules_load_from_nvs();
   eh_peer_rules_blob_t *blob =
       (eh_peer_rules_blob_t *)calloc(1, sizeof(eh_peer_rules_blob_t));
@@ -285,6 +287,7 @@ static void peer_rules_update_ip_for_device(const char *dev_id, const char *ip_s
   if (!dev_id || !ip_str || dev_id[0] == '\0' || ip_str[0] == '\0') {
     return;
   }
+  lan_security_init();
   peer_rules_load_from_nvs();
   bool updated = false;
   for (size_t i = 0; i < EH_MAX_PEER_RULES; i++) {
@@ -457,33 +460,41 @@ static void udp_discovery_task(void *pvParameters) {
         if (!tog_item)
           tog_item = cJSON_GetObjectItem(rx_json, "toggle");
         cJSON *seq_item = cJSON_GetObjectItem(rx_json, "seq");
+        cJSON *hmac_item = cJSON_GetObjectItem(rx_json, "hmac");
 
-        uint8_t target_ch = ch_item ? (uint8_t)ch_item->valueint : 1;
-        bool is_toggle = tog_item ? cJSON_IsTrue(tog_item) : false;
-        bool target_power = pwr_item ? cJSON_IsTrue(pwr_item) : true;
         const char *seq =
             (seq_item && seq_item->valuestring) ? seq_item->valuestring : "";
+        const char *hmac_str =
+            (hmac_item && cJSON_IsString(hmac_item)) ? hmac_item->valuestring : NULL;
 
-        if (target_ch >= 1 && target_ch <= EH_RELAY_CHANNEL_COUNT) {
-          if (is_toggle) {
-            relay_manager_toggle_power(target_ch, "P2P_UDP");
-          } else {
-            relay_manager_set_power(target_ch, target_power, "P2P_UDP");
+        if (!lan_security_verify_udp_p2p(dev_id, seq, hmac_str)) {
+          ESP_LOGW(TAG, "Rejected unauthenticated P2P_ACTUATE UDP packet (seq=%s)", seq);
+        } else {
+          uint8_t target_ch = ch_item ? (uint8_t)ch_item->valueint : 1;
+          bool is_toggle = tog_item ? cJSON_IsTrue(tog_item) : false;
+          bool target_power = pwr_item ? cJSON_IsTrue(pwr_item) : true;
+
+          if (target_ch >= 1 && target_ch <= EH_RELAY_CHANNEL_COUNT) {
+            if (is_toggle) {
+              relay_manager_toggle_power(target_ch, "P2P_UDP");
+            } else {
+              relay_manager_set_power(target_ch, target_power, "P2P_UDP");
+            }
           }
+
+          char resp[256];
+          snprintf(resp, sizeof(resp),
+                   "{\"cmd\":\"P2P_ACK\",\"seq\":\"%s\",\"deviceId\":\"%"
+                   "s\",\"channel\":%d,\"power\":%s,\"status\":\"ok\"}",
+                   seq, dev_id, (int)target_ch,
+                   relay_manager_get_power(target_ch) ? "true" : "false");
+
+          sendto(s_udp_sock, resp, strlen(resp), 0,
+                 (struct sockaddr *)&source_addr, sizeof(source_addr));
+          ESP_LOGI(TAG,
+                   "P2P Fast-Path UDP Actuate executed for CH%d (seq=%s) in <2ms",
+                   target_ch, seq);
         }
-
-        char resp[256];
-        snprintf(resp, sizeof(resp),
-                 "{\"cmd\":\"P2P_ACK\",\"seq\":\"%s\",\"deviceId\":\"%"
-                 "s\",\"channel\":%d,\"power\":%s,\"status\":\"ok\"}",
-                 seq, dev_id, (int)target_ch,
-                 relay_manager_get_power(target_ch) ? "true" : "false");
-
-        sendto(s_udp_sock, resp, strlen(resp), 0,
-               (struct sockaddr *)&source_addr, sizeof(source_addr));
-        ESP_LOGI(TAG,
-                 "P2P Fast-Path UDP Actuate executed for CH%d (seq=%s) in <2ms",
-                 target_ch, seq);
       }
     } else if ((strcmp(cmd_str, "EH_STATE_CHANGED") == 0 ||
                 strcmp(cmd_str, "EH_BOOT_ANNOUNCE") == 0) &&
@@ -552,7 +563,8 @@ static void udp_discovery_task(void *pvParameters) {
             rps->initialized = true;
 
             if (is_state_evt) {
-              peer_rules_load_from_nvs();
+              lan_security_init();
+  peer_rules_load_from_nvs();
               for (size_t r_idx = 0; r_idx < EH_MAX_PEER_RULES; r_idx++) {
                 eh_peer_rule_t *r = &s_peer_rules[r_idx];
                 if (!r->valid || !r->enabled)
@@ -683,6 +695,7 @@ void local_server_broadcast_state(const bool *powers, uint8_t count) {
   cJSON_Delete(root);
 
   // Autonomous On-Chip P2P Cross-Device Rule Evaluation (zero app/cloud dependency)
+  lan_security_init();
   peer_rules_load_from_nvs();
   for (size_t i = 0; i < EH_MAX_PEER_RULES; i++) {
     eh_peer_rule_t *r = &s_peer_rules[i];
@@ -872,7 +885,36 @@ static void set_cors_headers(httpd_req_t *req) {
   httpd_resp_set_hdr(req, "Access-Control-Allow-Methods",
                      "GET, POST, DELETE, OPTIONS");
   httpd_resp_set_hdr(req, "Access-Control-Allow-Headers",
-                     "Content-Type, Authorization");
+                     "Content-Type, Authorization, X-EH-Token, X-EH-HMAC, X-EH-Timestamp");
+}
+
+static bool enforce_lan_auth(httpd_req_t *req, const char *method,
+                             const char *body, size_t body_len) {
+  if (!lan_security_is_enabled()) {
+    return true;
+  }
+  char auth_hdr[128] = {0};
+  char token_hdr[96] = {0};
+  char hmac_hdr[96] = {0};
+  char ts_hdr[32] = {0};
+
+  httpd_req_get_hdr_value_str(req, "Authorization", auth_hdr, sizeof(auth_hdr));
+  httpd_req_get_hdr_value_str(req, "X-EH-Token", token_hdr, sizeof(token_hdr));
+  if (lan_security_verify_token(auth_hdr, token_hdr)) {
+    return true;
+  }
+
+  httpd_req_get_hdr_value_str(req, "X-EH-HMAC", hmac_hdr, sizeof(hmac_hdr));
+  httpd_req_get_hdr_value_str(req, "X-EH-Timestamp", ts_hdr, sizeof(ts_hdr));
+  if (lan_security_verify_http_hmac(method, req->uri, ts_hdr, body, body_len, hmac_hdr)) {
+    return true;
+  }
+
+  ESP_LOGW(TAG, "Rejected unauthorized %s %s", method, req->uri);
+  httpd_resp_set_status(req, "401 Unauthorized");
+  httpd_resp_set_type(req, "application/json");
+  httpd_resp_sendstr(req, "{\"error\":\"LAN authentication required\"}");
+  return false;
 }
 
 /* OPTIONS handler for CORS pre-flight requests */
@@ -990,6 +1032,10 @@ static esp_err_t control_post_handler(httpd_req_t *req) {
   }
   buf[total_len] = '\0';
 
+  if (!enforce_lan_auth(req, "POST", buf, (size_t)total_len)) {
+    return ESP_OK;
+  }
+
   cJSON *root = cJSON_Parse(buf);
   if (!root) {
     httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Invalid JSON payload");
@@ -1066,6 +1112,9 @@ static esp_err_t control_post_handler(httpd_req_t *req) {
 static esp_err_t reset_post_handler(httpd_req_t *req) {
   set_cors_headers(req);
   httpd_resp_set_type(req, "application/json");
+  if (!enforce_lan_auth(req, "POST", NULL, 0)) {
+    return ESP_OK;
+  }
 
   cJSON *resp = cJSON_CreateObject();
   cJSON_AddBoolToObject(resp, "success", true);
@@ -1108,6 +1157,9 @@ static esp_err_t routines_get_handler(httpd_req_t *req) {
 static esp_err_t routines_post_handler(httpd_req_t *req) {
   set_cors_headers(req);
   httpd_resp_set_type(req, "application/json");
+  if (!enforce_lan_auth(req, "POST", NULL, 0)) {
+    return ESP_OK;
+  }
 
   int total_len = req->content_len;
   if (total_len <= 0 || total_len > 512) {
@@ -1125,6 +1177,10 @@ static esp_err_t routines_post_handler(httpd_req_t *req) {
     cur_len += received;
   }
   buf[total_len] = '\0';
+
+  if (!enforce_lan_auth(req, "POST", buf, (size_t)total_len)) {
+    return ESP_OK;
+  }
 
   cJSON *root = cJSON_Parse(buf);
   if (!root) {
@@ -1222,6 +1278,9 @@ static esp_err_t routines_post_handler(httpd_req_t *req) {
 static esp_err_t routines_delete_handler(httpd_req_t *req) {
   set_cors_headers(req);
   httpd_resp_set_type(req, "application/json");
+  if (!enforce_lan_auth(req, "DELETE", NULL, 0)) {
+    return ESP_OK;
+  }
 
   char routine_id[ROUTINE_ID_MAX_LEN] = {0};
 
@@ -1277,6 +1336,9 @@ static esp_err_t routines_delete_handler(httpd_req_t *req) {
 static esp_err_t routines_stop_post_handler(httpd_req_t *req) {
   set_cors_headers(req);
   httpd_resp_set_type(req, "application/json");
+  if (!enforce_lan_auth(req, "POST", NULL, 0)) {
+    return ESP_OK;
+  }
 
   uint8_t channel = 0; // 0 = all channels by default
   if (req->content_len > 0 && req->content_len <= 128) {
@@ -1335,6 +1397,9 @@ static esp_err_t settings_get_handler(httpd_req_t *req) {
 static esp_err_t settings_power_on_handler(httpd_req_t *req) {
   set_cors_headers(req);
   httpd_resp_set_type(req, "application/json");
+  if (!enforce_lan_auth(req, "POST", NULL, 0)) {
+    return ESP_OK;
+  }
 
   char buf[128];
   int ret = httpd_req_recv(req, buf, sizeof(buf) - 1);
@@ -1377,6 +1442,9 @@ static esp_err_t settings_power_on_handler(httpd_req_t *req) {
 static esp_err_t settings_child_lock_handler(httpd_req_t *req) {
   set_cors_headers(req);
   httpd_resp_set_type(req, "application/json");
+  if (!enforce_lan_auth(req, "POST", NULL, 0)) {
+    return ESP_OK;
+  }
 
   char buf[128];
   int ret = httpd_req_recv(req, buf, sizeof(buf) - 1);
@@ -1414,6 +1482,54 @@ static esp_err_t settings_child_lock_handler(httpd_req_t *req) {
   return ESP_OK;
 }
 
+/* POST /api/v1/settings/lan-security - Provision, rotate, or clear per-device LAN key */
+static esp_err_t settings_lan_security_handler(httpd_req_t *req) {
+  set_cors_headers(req);
+  httpd_resp_set_type(req, "application/json");
+
+  char buf[256];
+  int total_len = req->content_len;
+  if (total_len <= 0 || total_len >= (int)sizeof(buf)) {
+    httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Invalid LAN security payload");
+    return ESP_FAIL;
+  }
+  int ret = httpd_req_recv(req, buf, total_len);
+  if (ret <= 0) {
+    return ESP_FAIL;
+  }
+  buf[ret] = '\0';
+
+  if (!enforce_lan_auth(req, "POST", buf, (size_t)ret)) {
+    return ESP_OK;
+  }
+
+  cJSON *root = cJSON_Parse(buf);
+  if (!root) {
+    httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Invalid JSON");
+    return ESP_FAIL;
+  }
+
+  cJSON *key_item = cJSON_GetObjectItem(root, "lanKey");
+  const char *next_key =
+      (key_item && cJSON_IsString(key_item)) ? key_item->valuestring : "";
+  bool ok = lan_security_set_key_hex(next_key);
+  cJSON_Delete(root);
+
+  if (!ok) {
+    httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "lanKey must be 64 hex chars or empty");
+    return ESP_FAIL;
+  }
+
+  cJSON *resp = cJSON_CreateObject();
+  cJSON_AddStringToObject(resp, "status", "ok");
+  cJSON_AddBoolToObject(resp, "lanAuthEnabled", lan_security_is_enabled());
+  const char *str = cJSON_PrintUnformatted(resp);
+  httpd_resp_sendstr(req, str);
+  free((void *)str);
+  cJSON_Delete(resp);
+  return ESP_OK;
+}
+
 /* POST /api/v1/ota/start - Initiate real HTTP/HTTPS OTA update over LAN or Hub */
 static esp_err_t ota_start_post_handler(httpd_req_t *req) {
   set_cors_headers(req);
@@ -1436,6 +1552,10 @@ static esp_err_t ota_start_post_handler(httpd_req_t *req) {
   }
   buf[total_len] = '\0';
 
+  if (!enforce_lan_auth(req, "POST", buf, (size_t)total_len)) {
+    return ESP_OK;
+  }
+
   cJSON *root = cJSON_Parse(buf);
   if (!root) {
     httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Invalid JSON payload");
@@ -1445,6 +1565,7 @@ static esp_err_t ota_start_post_handler(httpd_req_t *req) {
   cJSON *url_item = cJSON_GetObjectItem(root, "downloadUrl");
   cJSON *ver_item = cJSON_GetObjectItem(root, "version");
   cJSON *sha_item = cJSON_GetObjectItem(root, "sha256");
+  cJSON *sig_item = cJSON_GetObjectItem(root, "ed25519Signature");
   cJSON *rel_item = cJSON_GetObjectItem(root, "releaseId");
   cJSON *sz_item = cJSON_GetObjectItem(root, "binarySizeBytes");
 
@@ -1464,6 +1585,10 @@ static esp_err_t ota_start_post_handler(httpd_req_t *req) {
   }
   if (sha_item && cJSON_IsString(sha_item)) {
     strncpy(manifest.sha256, sha_item->valuestring, sizeof(manifest.sha256) - 1);
+  }
+  if (sig_item && cJSON_IsString(sig_item)) {
+    strncpy(manifest.ed25519_signature, sig_item->valuestring,
+            sizeof(manifest.ed25519_signature) - 1);
   }
   if (rel_item && cJSON_IsString(rel_item)) {
     strncpy(manifest.release_id, rel_item->valuestring, sizeof(manifest.release_id) - 1);
@@ -1524,6 +1649,7 @@ static esp_err_t ota_status_get_handler(httpd_req_t *req) {
 static esp_err_t peer_rules_get_handler(httpd_req_t *req) {
   set_cors_headers(req);
   httpd_resp_set_type(req, "application/json");
+  lan_security_init();
   peer_rules_load_from_nvs();
 
   cJSON *resp = cJSON_CreateObject();
@@ -1562,6 +1688,9 @@ static esp_err_t peer_rules_get_handler(httpd_req_t *req) {
 static esp_err_t peer_rules_post_handler(httpd_req_t *req) {
   set_cors_headers(req);
   httpd_resp_set_type(req, "application/json");
+  if (!enforce_lan_auth(req, "POST", NULL, 0)) {
+    return ESP_OK;
+  }
 
   int total_len = req->content_len;
   if (total_len <= 0 || total_len > 768) {
@@ -1579,6 +1708,10 @@ static esp_err_t peer_rules_post_handler(httpd_req_t *req) {
     cur_len += received;
   }
   buf[total_len] = '\0';
+
+  if (!enforce_lan_auth(req, "POST", buf, (size_t)total_len)) {
+    return ESP_OK;
+  }
 
   cJSON *root = cJSON_Parse(buf);
   if (!root) {
@@ -1605,6 +1738,7 @@ static esp_err_t peer_rules_post_handler(httpd_req_t *req) {
     return ESP_FAIL;
   }
 
+  lan_security_init();
   peer_rules_load_from_nvs();
   int slot = -1;
   for (size_t i = 0; i < EH_MAX_PEER_RULES; i++) {
@@ -1688,7 +1822,11 @@ static esp_err_t peer_rules_post_handler(httpd_req_t *req) {
 static esp_err_t peer_rules_delete_handler(httpd_req_t *req) {
   set_cors_headers(req);
   httpd_resp_set_type(req, "application/json");
+  if (!enforce_lan_auth(req, "DELETE", NULL, 0)) {
+    return ESP_OK;
+  }
 
+  lan_security_init();
   peer_rules_load_from_nvs();
   char rule_id[48] = {0};
   char query[128] = {0};
@@ -1730,6 +1868,7 @@ bool local_server_start(void) {
     return true;
   }
 
+  lan_security_init();
   peer_rules_load_from_nvs();
   for (uint8_t i = 0; i < EH_RELAY_CHANNEL_COUNT; i++) {
     s_prev_local_powers[i] = relay_manager_get_power((uint8_t)(i + 1));
@@ -1886,6 +2025,14 @@ bool local_server_start(void) {
       .user_ctx = NULL,
   };
   httpd_register_uri_handler(s_server, &settings_child_lock_uri);
+
+  httpd_uri_t settings_lan_sec_uri = {
+      .uri = "/api/v1/settings/lan-security",
+      .method = HTTP_POST,
+      .handler = settings_lan_security_handler,
+      .user_ctx = NULL,
+  };
+  httpd_register_uri_handler(s_server, &settings_lan_sec_uri);
 
   httpd_uri_t options_settings_uri = {
       .uri = "/api/v1/settings",

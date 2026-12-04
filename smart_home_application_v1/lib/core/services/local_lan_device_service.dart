@@ -1258,6 +1258,7 @@ class LocalLanDeviceService {
     required String downloadUrl,
     String? version,
     String? sha256,
+    String? ed25519Signature,
     String? releaseId,
     int? binarySizeBytes,
     String? explicitIp,
@@ -1267,6 +1268,8 @@ class LocalLanDeviceService {
       'downloadUrl': downloadUrl,
       if (version != null && version.isNotEmpty) 'version': version,
       if (sha256 != null && sha256.isNotEmpty) 'sha256': sha256,
+      if (ed25519Signature != null && ed25519Signature.isNotEmpty)
+        'ed25519Signature': ed25519Signature,
       if (releaseId != null && releaseId.isNotEmpty) 'releaseId': releaseId,
       if (binarySizeBytes != null && binarySizeBytes > 0) 'binarySizeBytes': binarySizeBytes,
     };

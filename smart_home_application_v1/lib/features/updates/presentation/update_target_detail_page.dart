@@ -221,6 +221,7 @@ class _UpdateTargetDetailPageState extends State<UpdateTargetDetailPage> {
       downloadUrl: _currentTarget.downloadUrl,
       version: _currentTarget.availableVersion?.replaceAll('Version ', ''),
       sha256: _currentTarget.sha256,
+      ed25519Signature: _currentTarget.ed25519Signature,
       binarySizeBytes: _currentTarget.binarySizeBytes,
     );
 

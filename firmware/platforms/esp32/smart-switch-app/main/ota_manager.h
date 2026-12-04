@@ -56,6 +56,11 @@ int ota_semver_compare(const char* v1, const char* v2);
 bool ota_validate_manifest(const eh_ota_manifest_t* manifest, const char* current_version);
 
 /**
+ * Verify a 128-char hex Ed25519 signature over a 32-byte SHA-256 firmware digest.
+ */
+bool ota_verify_ed25519_sha256(const uint8_t digest[32], const char* sig_hex_128);
+
+/**
  * Confirm boot validity to prevent automatic bootloader rollback.
  * Call only after successful Wi-Fi + MQTT connection.
  */

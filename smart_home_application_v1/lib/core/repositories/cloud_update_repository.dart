@@ -323,6 +323,7 @@ class CloudUpdateRepository implements UpdateRepository {
       String? releaseId;
       String? downloadUrl;
       String? sha256;
+      String? ed25519Signature;
       int? binarySizeBytes;
       String cloudVer = curVer;
 
@@ -342,6 +343,7 @@ class CloudUpdateRepository implements UpdateRepository {
             releaseId = rel['releaseId']?.toString();
             downloadUrl = rel['downloadUrl']?.toString();
             sha256 = rel['sha256']?.toString();
+            ed25519Signature = rel['ed25519Signature']?.toString();
             if (rel['binarySizeBytes'] is num) {
               binarySizeBytes = (rel['binarySizeBytes'] as num).toInt();
             }
@@ -395,6 +397,7 @@ class CloudUpdateRepository implements UpdateRepository {
               ? 'Staged locally on Smart Hub ($hubHostCandidate) for offline LAN flashing.'
               : releaseNotes;
           sha256 ??= hubEntry['sha256']?.toString();
+          ed25519Signature ??= hubEntry['ed25519Signature']?.toString();
           if (hubEntry['sizeBytes'] is num) {
             binarySizeBytes = (hubEntry['sizeBytes'] as num).toInt();
           }
@@ -411,6 +414,7 @@ class CloudUpdateRepository implements UpdateRepository {
         releaseId: releaseId,
         downloadUrl: downloadUrl,
         sha256: sha256,
+        ed25519Signature: ed25519Signature,
         binarySizeBytes: binarySizeBytes,
         component: model.contains('socket') ? 'EH Smart Socket Controller' : 'EH Smart Switch Controller',
         deviceId: devId,
@@ -445,6 +449,7 @@ class CloudUpdateRepository implements UpdateRepository {
               releaseId: rel['releaseId']?.toString(),
               downloadUrl: rel['downloadUrl']?.toString(),
               sha256: rel['sha256']?.toString(),
+              ed25519Signature: rel['ed25519Signature']?.toString(),
               binarySizeBytes: sizeBytes,
               component: 'Smart Switch Application (ESP32-D0WD-V3)',
               deviceId: 'dev_local_switch_4x',
@@ -530,6 +535,7 @@ class CloudUpdateRepository implements UpdateRepository {
     String? downloadUrl,
     String? version,
     String? sha256,
+    String? ed25519Signature,
     int? binarySizeBytes,
   }) async {
     lastInitiateError = null;
@@ -543,6 +549,7 @@ class CloudUpdateRepository implements UpdateRepository {
         downloadUrl: downloadUrl,
         version: version,
         sha256: sha256,
+        ed25519Signature: ed25519Signature,
         releaseId: releaseId,
         binarySizeBytes: binarySizeBytes,
       );

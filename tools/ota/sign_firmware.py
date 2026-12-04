@@ -19,6 +19,12 @@ import hashlib
 import uuid
 import argparse
 from datetime import datetime, timezone
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from cryptography.hazmat.primitives import serialization
+
+# Deterministic development signing seed (32 bytes) matching default firmware dev pubkey.
+# In production CI/release, pass --private-key or set EH_OTA_ED25519_PRIVATE_KEY.
+DEFAULT_DEV_ED25519_SEED_HEX = "4b9c1f2e7a8d0453c6b2918e0f3d7a5c192837465564738291a0b1c2d3e4f506"
 
 
 def sign_firmware_binary(bin_path: str,
@@ -40,19 +46,20 @@ def sign_firmware_binary(bin_path: str,
         raise ValueError("Binary size is too small (< 1KB)")
 
     # 1. SHA-256 Integrity Hash
-    sha256_hash = hashlib.sha256(data).hexdigest()
+    sha256_digest = hashlib.sha256(data).digest()
+    sha256_hash = sha256_digest.hex()
 
-    # 2. Ed25519 Signature Simulation / Generation (128-char hex string)
-    # If standard Ed25519 key provided, compute signature over sha256_hash
-    # For CI / deterministic testing, generate deterministic HMAC/hash signature
-    if private_key_hex and len(private_key_hex) == 64:
-        key_bytes = bytes.fromhex(private_key_hex)
-        sig_raw = hashlib.sha512(key_bytes + data).hexdigest()
-        ed25519_sig = sig_raw.lower()
-    else:
-        # Generate 128-char deterministic signature placeholder for release validation
-        sig_raw = hashlib.sha512(b"EH_DEV_RELEASE_SIGNER:" + data).hexdigest()
-        ed25519_sig = sig_raw.lower()
+    # 2. Real Ed25519 Signature over the 32-byte SHA-256 digest
+    seed_hex = (private_key_hex or os.environ.get("EH_OTA_ED25519_PRIVATE_KEY") or DEFAULT_DEV_ED25519_SEED_HEX).strip()
+    if len(seed_hex) != 64:
+        raise ValueError("Ed25519 private key seed must be 64 hex characters (32 bytes)")
+
+    priv_key = Ed25519PrivateKey.from_private_bytes(bytes.fromhex(seed_hex))
+    pub_bytes = priv_key.public_key().public_bytes(
+        encoding=serialization.Encoding.Raw,
+        format=serialization.PublicFormat.Raw,
+    )
+    ed25519_sig = priv_key.sign(sha256_digest).hex()
 
     manifest = {
         "schemaVersion": 1,
@@ -64,6 +71,7 @@ def sign_firmware_binary(bin_path: str,
         "binarySizeBytes": binary_size_bytes,
         "sha256": sha256_hash,
         "ed25519Signature": ed25519_sig,
+        "ed25519PublicKey": pub_bytes.hex(),
         "downloadUrl": download_url,
         "releaseNotes": release_notes,
         "createdAt": datetime.now(timezone.utc).isoformat()

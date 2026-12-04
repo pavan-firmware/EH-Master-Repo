@@ -7,6 +7,8 @@ idf_component_register(
         "switch_manager.c"
         "telemetry_manager.c"
         "ota_manager.c"
+        "ed25519_verify.c"
+        "lan_security.c"
         "status_led.c"
         "reset_button.c"
         "local_server.c"
