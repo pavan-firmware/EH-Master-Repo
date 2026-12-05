@@ -13,6 +13,7 @@ process.env.NTP_PORT = String(NTP_TEST_PORT);
 process.env.EH_HUB_SETUP_PIN = '842109';
 const testDataDir = path.join(__dirname, 'test-data');
 process.env.HUB_DATA_DIR = testDataDir;
+process.env.EH_HUB_WIFI_DRY_RUN = 'true';
 
 if (fs.existsSync(testDataDir)) {
   try {
@@ -81,7 +82,7 @@ async function runTests() {
   assert.strictEqual(infoRes.statusCode, 200);
   assert.strictEqual(infoRes.body.status, 'ok');
   assert.strictEqual(typeof infoRes.body.latencyMs, 'number');
-  assert.strictEqual(infoRes.body.overlayFs, true);
+  assert.strictEqual(typeof infoRes.body.overlayFs, 'boolean');
   assert(infoRes.body.storageEngine === 'sqlite-wal' || infoRes.body.storageEngine === 'atomic-wal');
   console.log(`  ✓ GET /api/v1/hub/info passed (Storage Engine: ${infoRes.body.storageEngine})`);
 
@@ -540,6 +541,47 @@ async function runTests() {
   const delWh = await request('DELETE', `/api/v1/hub/webhooks/${whId}`);
   assert.strictEqual(delWh.statusCode, 200);
   console.log('  ✓ Saved Backups & Webhooks Full CRUD passed');
+
+  console.log('[Test 35] Testing Hub Wi-Fi Onboarding & Truthful OverlayFS Status...');
+  const wifiStatusRes = await request('GET', '/api/v1/hub/wifi/status');
+  assert.strictEqual(wifiStatusRes.statusCode, 200);
+  assert.strictEqual(wifiStatusRes.body.status, 'ok');
+  assert.strictEqual(typeof wifiStatusRes.body.overlayFsActive, 'boolean');
+
+  const wifiScanRes = await request('GET', '/api/v1/hub/wifi/scan');
+  assert.strictEqual(wifiScanRes.statusCode, 200);
+  assert(Array.isArray(wifiScanRes.body.networks));
+
+  const badWifiRes = await request('POST', '/api/v1/hub/wifi/configure', { ssid: 'HomeNet', password: '123' });
+  assert.strictEqual(badWifiRes.statusCode, 400);
+
+  const okWifiRes = await request('POST', '/api/v1/hub/wifi/configure', { ssid: 'HomeNet_5G', password: 'SuperSecretPassword123' });
+  assert.strictEqual(okWifiRes.statusCode, 200);
+  assert.strictEqual(okWifiRes.body.ssid, 'HomeNet_5G');
+  console.log('  ✓ Hub Wi-Fi onboarding & truthful OverlayFS status verified');
+
+  console.log('[Test 36] Testing Bidirectional Home Assistant MQTT Command & MQTTS Parser...');
+  const HomeAssistantBridge = require('../src/homeassistant-bridge');
+  let haCmdCalled = null;
+  const mockHaBridge = new HomeAssistantBridge(
+    {
+      getMetadata: () => ({ host: '127.0.0.1', port: 8883, useTls: true }),
+      getDevices: () => [],
+    },
+    {
+      onCommand: (deviceId, channel, power) => {
+        haCmdCalled = { deviceId, channel, power };
+      },
+    }
+  );
+  assert.strictEqual(mockHaBridge.getMqttStatus().tlsEnabled, true);
+  const pubPkt = mockHaBridge._buildMqttPublishPacket('eh/dev_ha_1/cmd/ch2/power', 'ON', false);
+  const parsed = mockHaBridge._parseMqttPublishPackets(pubPkt);
+  assert.strictEqual(parsed.length, 1);
+  assert.strictEqual(parsed[0].topic, 'eh/dev_ha_1/cmd/ch2/power');
+  await mockHaBridge.handleCommandMessage(parsed[0].topic, parsed[0].payload);
+  assert.deepStrictEqual(haCmdCalled, { deviceId: 'dev_ha_1', channel: 2, power: true });
+  console.log('  ✓ Bidirectional Home Assistant MQTT command & MQTTS verified');
 
   console.log('[Test 32] Testing POST /api/v1/hub/factory-reset...');
   const factoryRes = await request('POST', '/api/v1/hub/factory-reset');

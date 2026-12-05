@@ -7,6 +7,7 @@
  */
 
 const net = require('net');
+const tls = require('tls');
 
 class HomeAssistantBridge {
   constructor(storage, options = {}) {
@@ -15,11 +16,20 @@ class HomeAssistantBridge {
     this.baseTopic = options.baseTopic || 'eh';
     this.hubHostname = options.hubHostname || 'eh-hub.local';
     this.hubPort = options.hubPort || 4210;
+    this.onCommand = typeof options.onCommand === 'function' ? options.onCommand : null;
+    this._subSocket = null;
+    this._keepAliveTimer = null;
+    this._rxBuffer = Buffer.alloc(0);
+    this._nextPacketId = 1;
     this.mqttRuntime = {
       connected: false,
+      subscribed: false,
+      tlsEnabled: false,
       lastSyncAt: null,
+      lastCommandAt: null,
       lastError: null,
       publishedCount: 0,
+      commandsHandled: 0,
     };
   }
 
@@ -31,16 +41,22 @@ class HomeAssistantBridge {
   getMqttStatus() {
     const cfg = this.getMqttConfig();
     const host = (cfg.host || '').trim();
+    const port = Number(cfg.port || 1883);
+    const tlsEnabled = Boolean(cfg.useTls === true || cfg.tls === true || port === 8883);
     return {
       configured: host.length > 0,
       host: host || null,
-      port: Number(cfg.port || 1883),
+      port,
+      tlsEnabled,
       username: cfg.username || null,
       discoveryPrefix: cfg.discoveryPrefix || this.discoveryPrefix,
       connected: Boolean(host && this.mqttRuntime.connected),
+      subscribed: Boolean(host && this.mqttRuntime.subscribed),
       lastSyncAt: this.mqttRuntime.lastSyncAt,
+      lastCommandAt: this.mqttRuntime.lastCommandAt,
       lastError: this.mqttRuntime.lastError,
       publishedCount: this.mqttRuntime.publishedCount,
+      commandsHandled: this.mqttRuntime.commandsHandled,
     };
   }
 
@@ -87,6 +103,185 @@ class HomeAssistantBridge {
     return Buffer.concat([Buffer.from([headerByte]), this._encodeRemainingLength(body.length), body]);
   }
 
+  _buildMqttSubscribePacket(packetId, topic, qos = 0) {
+    const pid = Buffer.alloc(2);
+    pid.writeUInt16BE(packetId & 0xFFFF, 0);
+    const topicBuf = this._encodeMqttString(topic);
+    const payload = Buffer.concat([pid, topicBuf, Buffer.from([qos & 0x03])]);
+    return Buffer.concat([Buffer.from([0x82]), this._encodeRemainingLength(payload.length), payload]);
+  }
+
+  _createMqttSocket(cfg, host, port) {
+    const useTls = Boolean(cfg.useTls === true || cfg.tls === true || port === 8883);
+    if (useTls) {
+      const tlsOpts = {
+        host,
+        port,
+        rejectUnauthorized: cfg.rejectUnauthorized !== false,
+      };
+      if (cfg.ca) tlsOpts.ca = cfg.ca;
+      return tls.connect(tlsOpts);
+    }
+    const socket = new net.Socket();
+    socket.connect(port, host);
+    return socket;
+  }
+
+  _parseMqttPublishPackets(chunk) {
+    this._rxBuffer = Buffer.concat([this._rxBuffer, chunk]);
+    const packets = [];
+    while (this._rxBuffer.length >= 2) {
+      const packetType = this._rxBuffer[0] >> 4;
+      let multiplier = 1;
+      let remLen = 0;
+      let idx = 1;
+      let hasFullHeader = true;
+      while (true) {
+        if (idx >= this._rxBuffer.length) {
+          hasFullHeader = false;
+          break;
+        }
+        const byte = this._rxBuffer[idx++];
+        remLen += (byte & 0x7F) * multiplier;
+        if ((byte & 0x80) === 0) break;
+        multiplier *= 128;
+      }
+      if (!hasFullHeader || this._rxBuffer.length < idx + remLen) break;
+
+      const body = this._rxBuffer.subarray(idx, idx + remLen);
+      const flags = this._rxBuffer[0] & 0x0F;
+      this._rxBuffer = this._rxBuffer.subarray(idx + remLen);
+
+      if (packetType === 3 && body.length >= 2) {
+        const topicLen = body.readUInt16BE(0);
+        let offset = 2;
+        if (offset + topicLen <= body.length) {
+          const topic = body.subarray(offset, offset + topicLen).toString('utf8');
+          offset += topicLen;
+          const qos = (flags >> 1) & 0x03;
+          if (qos > 0) offset += 2; // skip packetId for QoS 1/2
+          const payload = body.subarray(offset).toString('utf8');
+          packets.push({ topic, payload });
+        }
+      }
+    }
+    return packets;
+  }
+
+  async handleCommandMessage(topic, payloadStr) {
+    const escapedBase = this.baseTopic.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const re = new RegExp(`^${escapedBase}/([^/]+)/cmd/ch(\\d+)/power$`);
+    const match = String(topic || '').match(re);
+    if (!match) return { handled: false, reason: 'TOPIC_MISMATCH' };
+
+    const deviceId = match[1];
+    const channel = parseInt(match[2], 10) || 1;
+    const raw = String(payloadStr || '').trim().toUpperCase();
+    const power = raw === 'ON' || raw === 'TRUE' || raw === '1';
+
+    this.mqttRuntime.lastCommandAt = new Date().toISOString();
+    this.mqttRuntime.commandsHandled += 1;
+
+    if (this.onCommand) {
+      await Promise.resolve(this.onCommand(deviceId, channel, power));
+    }
+    this.publishDeviceState(deviceId, channel, power);
+    return { handled: true, deviceId, channel, power };
+  }
+
+  publishDeviceState(deviceId, channel, power) {
+    if (!this._subSocket || this._subSocket.destroyed || !this.mqttRuntime.connected) {
+      return false;
+    }
+    try {
+      this._subSocket.write(
+        this._buildMqttPublishPacket(`${this.baseTopic}/${deviceId}/state/ch${channel}`, power ? 'ON' : 'OFF', true)
+      );
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  stop() {
+    if (this._keepAliveTimer) {
+      clearInterval(this._keepAliveTimer);
+      this._keepAliveTimer = null;
+    }
+    if (this._subSocket) {
+      try { this._subSocket.destroy(); } catch (_) {}
+      this._subSocket = null;
+    }
+    this._rxBuffer = Buffer.alloc(0);
+    this.mqttRuntime.subscribed = false;
+  }
+
+  startPersistentSubscriber() {
+    this.stop();
+    const cfg = this.getMqttConfig();
+    const host = (cfg.host || '').trim();
+    const port = Number(cfg.port || 1883);
+    if (!host) return false;
+
+    const useTls = Boolean(cfg.useTls === true || cfg.tls === true || port === 8883);
+    this.mqttRuntime.tlsEnabled = useTls;
+    const socket = this._createMqttSocket(cfg, host, port);
+    this._subSocket = socket;
+
+    const connectEvent = useTls ? 'secureConnect' : 'connect';
+    socket.on(connectEvent, () => {
+      const connectPkt = this._buildMqttConnectPacket({
+        clientId: `eh-hub-sub-${Date.now().toString(36)}`,
+        username: cfg.username || '',
+        password: cfg.password || '',
+      });
+      socket.write(connectPkt);
+    });
+
+    let connacked = false;
+    socket.on('data', (chunk) => {
+      if (!connacked && chunk.length >= 4 && chunk[0] === 0x20 && chunk[3] === 0) {
+        connacked = true;
+        this.mqttRuntime.connected = true;
+        this.mqttRuntime.subscribed = true;
+        this.mqttRuntime.lastError = null;
+        const cmdFilter = `${this.baseTopic}/+/cmd/+/power`;
+        socket.write(this._buildMqttSubscribePacket(this._nextPacketId++, cmdFilter, 0));
+        this._keepAliveTimer = setInterval(() => {
+          if (!socket.destroyed) {
+            try { socket.write(Buffer.from([0xC0, 0x00])); } catch (_) {}
+          }
+        }, 20000);
+        if (this._keepAliveTimer.unref) this._keepAliveTimer.unref();
+        const rest = chunk.subarray(4);
+        if (rest.length > 0) {
+          for (const pkt of this._parseMqttPublishPackets(rest)) {
+            this.handleCommandMessage(pkt.topic, pkt.payload).catch(() => {});
+          }
+        }
+        return;
+      }
+      for (const pkt of this._parseMqttPublishPackets(chunk)) {
+        this.handleCommandMessage(pkt.topic, pkt.payload).catch(() => {});
+      }
+    });
+
+    socket.on('error', (err) => {
+      this.mqttRuntime.connected = false;
+      this.mqttRuntime.subscribed = false;
+      this.mqttRuntime.lastError = err.message;
+    });
+
+    socket.on('close', () => {
+      this.mqttRuntime.subscribed = false;
+      if (this._keepAliveTimer) {
+        clearInterval(this._keepAliveTimer);
+        this._keepAliveTimer = null;
+      }
+    });
+    return true;
+  }
+
   async publishDiscoveryViaMqtt(manifest) {
     const cfg = this.getMqttConfig();
     const host = (cfg.host || '').trim();
@@ -98,7 +293,9 @@ class HomeAssistantBridge {
     }
 
     return new Promise((resolve) => {
-      const socket = new net.Socket();
+      const useTls = Boolean(cfg.useTls === true || cfg.tls === true || port === 8883);
+      this.mqttRuntime.tlsEnabled = useTls;
+      const socket = this._createMqttSocket(cfg, host, port);
       let settled = false;
       const done = (result) => {
         if (settled) return;
@@ -117,7 +314,7 @@ class HomeAssistantBridge {
         this.mqttRuntime.lastError = err.message;
         done({ mqttPublished: false, reason: err.message, publishedCount: 0 });
       });
-      socket.connect(port, host, () => {
+      socket.on(useTls ? 'secureConnect' : 'connect', () => {
         const connectPkt = this._buildMqttConnectPacket({
           clientId: `eh-hub-${Date.now().toString(36)}`,
           username: cfg.username || '',
