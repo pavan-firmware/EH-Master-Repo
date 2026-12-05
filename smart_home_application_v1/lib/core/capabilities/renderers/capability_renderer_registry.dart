@@ -4,6 +4,7 @@ import '../widgets/switch_control.dart';
 import '../widgets/fan_speed_control.dart';
 import '../widgets/brightness_control.dart';
 import '../widgets/cct_control.dart';
+import '../widgets/curtain_control.dart';
 
 typedef CapabilityWidgetBuilder =
     Widget Function(
@@ -84,6 +85,17 @@ class CapabilityRendererRegistry {
         stepKelvin: channel.cctStepKelvin,
         onKelvinChanged: (k) {
           onUpdated(channel.copyWith(cctKelvin: k));
+        },
+      );
+    });
+
+    // Metadata-driven Smart Curtain Renderer
+    register('curtain', (context, channel, onUpdated) {
+      return CurtainControl(
+        label: channel.name,
+        position: channel.brightnessLevel,
+        onPositionChanged: (pos) {
+          onUpdated(channel.copyWith(brightnessLevel: pos, powerState: pos > 0));
         },
       );
     });

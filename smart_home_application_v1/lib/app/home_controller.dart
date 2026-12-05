@@ -4050,6 +4050,37 @@ class HomeController extends ChangeNotifier with WidgetsBindingObserver {
     return false;
   }
 
+  /// Sends capability-driven actuator commands (fan speed, brightness, CCT, curtain position)
+  /// to the ESP32 over LAN/Hub, falling back to Cloud device command API when remote.
+  Future<bool> setDeviceCapabilityValue({
+    required String deviceId,
+    required int channelIndex,
+    required Map<String, dynamic> payload,
+  }) async {
+    final lanOk = await LocalLanDeviceService.instance.sendLocalCapabilityCommand(
+      deviceId: deviceId,
+      channelIndex: channelIndex,
+      payload: payload,
+    );
+    if (lanOk) return true;
+
+    final client = ApiClient.sharedClient;
+    if (client == null) return false;
+    try {
+      await client.post(
+        '/api/v1/devices/$deviceId/commands',
+        body: {
+          'channel': channelIndex,
+          'channelIndex': channelIndex,
+          ...payload,
+        },
+      );
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
   Future<void> setDeviceChannelPower({
     required String deviceId,
     required int channelIndex,
