@@ -31,6 +31,12 @@ const { RulesEngine } = require('./rules-engine');
 const { SntpTimeServer } = require('./time-server');
 const HomeAssistantBridge = require('./homeassistant-bridge');
 const { CloudHubBridge } = require('./cloud-bridge');
+const {
+  detectOverlayFsActive,
+  getWifiStatus,
+  scanWifiNetworks,
+  configureWifi,
+} = require('./wifi-onboarding');
 
 const PORT = parseInt(process.env.HUB_PORT || '4210', 10);
 const UDP_PORT = 4210;
@@ -51,6 +57,18 @@ const rulesEngine = new RulesEngine(storage);
 const haBridge = new HomeAssistantBridge(storage, {
   hubHostname: HOSTNAME,
   hubPort: PORT,
+  onCommand: async (deviceId, channel, power) => {
+    const target = storage.getDevice(deviceId) ||
+      storage.getDevices().find(d => (d.id || '').toLowerCase() === String(deviceId || '').toLowerCase());
+    if (!target) return;
+    target.channels = target.channels || {};
+    target.channels[channel] = Boolean(power);
+    storage.upsertDevice(target);
+    if (target.ipAddress) {
+      await rulesEngine.sendFastPathUdp(target.ipAddress, channel, Boolean(power), false).catch(() => {});
+    }
+    rulesEngine.evaluateStateChange(target.id || deviceId, channel, Boolean(power)).catch(() => {});
+  },
 });
 
 // Initialize Embedded Local NTP Responder (Plan 6)
@@ -125,7 +143,7 @@ function applyHubStatusLed() {
 // Runtime Metrics in RAM
 const hubRuntimeState = {
   startTime: Date.now(),
-  overlayFsActive: true,
+  overlayFsActive: detectOverlayFsActive(),
   ntpSynced: true,
 };
 
@@ -1233,6 +1251,34 @@ const server = http.createServer((req, res) => {
     return;
   }
 
+  // GET /api/v1/hub/wifi/status - Hub Wi-Fi & appliance onboarding state
+  if (req.method === 'GET' && pathname === '/api/v1/hub/wifi/status') {
+    getWifiStatus().then(status => sendJson(res, 200, status));
+    return;
+  }
+
+  // GET /api/v1/hub/wifi/scan - Scan nearby Wi-Fi SSIDs on Raspberry Pi
+  if (req.method === 'GET' && pathname === '/api/v1/hub/wifi/scan') {
+    scanWifiNetworks().then(result => sendJson(res, 200, result));
+    return;
+  }
+
+  // POST /api/v1/hub/wifi/configure - Apply Wi-Fi SSID/PSK on Raspberry Pi
+  if (req.method === 'POST' && pathname === '/api/v1/hub/wifi/configure') {
+    let body = '';
+    req.on('data', chunk => body += chunk);
+    req.on('end', async () => {
+      try {
+        const payload = JSON.parse(body || '{}');
+        const result = await configureWifi(payload);
+        return sendJson(res, 200, result);
+      } catch (err) {
+        return sendJson(res, err.statusCode || 400, { error: err.message || 'Invalid Wi-Fi payload' });
+      }
+    });
+    return;
+  }
+
   // POST /api/v1/hub/network/reset - Reset Mesh Network & Trigger Subnet Re-scan
   if (req.method === 'POST' && pathname === '/api/v1/hub/network/reset') {
     storage.clearDevices();
@@ -1744,6 +1790,11 @@ const server = http.createServer((req, res) => {
         storage.setMetadata('homeAssistantMqtt', cfg);
         const manifest = haBridge.generateDiscoveryManifest();
         const mqttRes = cfg.host ? await haBridge.publishDiscoveryViaMqtt(manifest) : { mqttPublished: false, reason: 'MQTT_CLEARED', publishedCount: 0 };
+        if (cfg.host) {
+          haBridge.startPersistentSubscriber();
+        } else {
+          haBridge.stop();
+        }
         return sendJson(res, 200, {
           status: 'ok',
           mqtt: haBridge.getMqttStatus(),
@@ -2305,6 +2356,9 @@ server.listen(PORT, '0.0.0.0', () => {
 
   // Transition green LED from booting heartbeat -> Hub ready (blink if unlinked, solid if linked)
   applyHubStatusLed();
+  if (haBridge.getMqttConfig().host) {
+    haBridge.startPersistentSubscriber();
+  }
 });
 
 process.on('SIGTERM', () => {
