@@ -302,6 +302,12 @@ pub fn get_workspace_root() -> std::path::PathBuf {
         std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.to_path_buf())),
     ];
 
+    if let Ok(env_ws) = std::env::var("EH_HOME_WORKSPACE") {
+        let trimmed = env_ws.trim();
+        if !trimmed.is_empty() {
+            start_paths.push(Some(std::path::PathBuf::from(trimmed)));
+        }
+    }
     #[cfg(target_os = "windows")]
     {
         if let Ok(user_profile) = std::env::var("USERPROFILE") {
@@ -313,7 +319,6 @@ pub fn get_workspace_root() -> std::path::PathBuf {
             start_paths.push(Some(up.join("Desktop").join("SMART_HOME_V1")));
             start_paths.push(Some(up.join("EH-Master-Repo")));
         }
-        start_paths.push(Some(std::path::PathBuf::from(r"C:\Users\pavan\Downloads\Flutter\SMART_HOME_V1")));
     }
 
     for start in start_paths.into_iter().flatten() {
@@ -1519,6 +1524,54 @@ pub fn print_label_native(request: PrintLabelNativeRequest) -> Result<PrintLabel
         "box-receipt-escpos-v1" => generate_receipt_escpos_native(label),
         _ => generate_device_label_tspl_native(label, request.copies),
     };
+
+    // 12. On Windows, spool rendered payload to a matching installed OS printer (skip mock/preview IDs)
+    #[cfg(target_os = "windows")]
+    {
+        let pid_lower = request.printer_id.to_lowercase();
+        if !pid_lower.starts_with("mock") && !pid_lower.starts_with("dry") && !pid_lower.contains("preview") {
+            let temp_dir = std::env::temp_dir();
+            let temp_file = temp_dir.join(format!(
+                "eh_label_{}.raw",
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|d| d.as_millis())
+                    .unwrap_or(0)
+            ));
+            if std::fs::write(&temp_file, rendered_payload.as_bytes()).is_ok() {
+                let spool_res = create_hidden_command("powershell")
+                    .env("EH_PRINTER_NAME", &request.printer_id)
+                    .env("EH_LABEL_FILE", temp_file.to_string_lossy().as_ref())
+                    .args(&[
+                        "-NoProfile",
+                        "-NonInteractive",
+                        "-Command",
+                        "if (Get-Printer -Name $env:EH_PRINTER_NAME -ErrorAction SilentlyContinue) { Get-Content -Path $env:EH_LABEL_FILE -Raw | Out-Printer -Name $env:EH_PRINTER_NAME }",
+                    ])
+                    .output();
+                let _ = std::fs::remove_file(&temp_file);
+                if let Ok(out) = spool_res {
+                    if !out.status.success() {
+                        let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
+                        return Ok(PrintLabelNativeResponse {
+                            success: false,
+                            job_id: None,
+                            protocol: request.protocol.clone(),
+                            printer_id: request.printer_id.clone(),
+                            copies_printed: 0,
+                            rendered_command_preview: Some(rendered_payload),
+                            error_code: Some("PRINTER_SPOOL_FAILED".to_string()),
+                            error_message: Some(if stderr.is_empty() {
+                                "Windows printer spooler failed".to_string()
+                            } else {
+                                stderr
+                            }),
+                        });
+                    }
+                }
+            }
+        }
+    }
 
     // Generate deterministic Job ID
     let timestamp = std::time::SystemTime::now()
