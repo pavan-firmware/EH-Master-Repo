@@ -89,7 +89,10 @@ export class RepositoryService {
             owner: res.owner || 'pavan-firmware',
             repoName: res.repo_name || res.repoName || 'EH-Master-Repo',
             defaultBranch: res.default_branch || res.defaultBranch || 'main',
-            localWorkspacePath: res.local_workspace_path || res.localWorkspacePath || 'C:\\Users\\pavan\\Downloads\\Flutter\\SMART_HOME_V1',
+            localWorkspacePath:
+          res.local_workspace_path ||
+          res.localWorkspacePath ||
+          (typeof localStorage !== 'undefined' ? localStorage.getItem('eh_workspace_path') || '' : ''),
             isGitRepo: res.is_git_repo ?? res.isGitRepo ?? true,
             currentBranch: res.current_branch || res.currentBranch || 'main',
             lastCommitSha: res.last_commit_sha || res.lastCommitSha,
@@ -112,7 +115,8 @@ export class RepositoryService {
       owner: 'pavan-firmware',
       repoName: 'EH-Master-Repo',
       defaultBranch: 'main',
-      localWorkspacePath: 'C:\\Users\\pavan\\Downloads\\Flutter\\SMART_HOME_V1',
+      localWorkspacePath:
+        typeof localStorage !== 'undefined' ? localStorage.getItem('eh_workspace_path') || '' : '',
       isGitRepo: true,
       currentBranch: 'main',
       lastCommitSha: '1522289f46555b947dac5efb0ad0fbbc9f44260a',
