@@ -6,7 +6,9 @@ import '../../../core/capabilities/models/capability_models.dart';
 import '../../../core/capabilities/repositories/product_catalog_repository.dart';
 import '../../../core/capabilities/widgets/brightness_control.dart';
 import '../../../core/capabilities/widgets/cct_control.dart';
+import '../../../core/capabilities/widgets/curtain_control.dart';
 import '../../../core/capabilities/widgets/fan_speed_control.dart';
+import '../../../core/capabilities/widgets/sensor_readings_card.dart';
 import '../../../core/models/connection_models.dart';
 import '../../../core/models/energy_models.dart';
 import '../../../core/services/energy_service.dart';
@@ -1963,12 +1965,14 @@ class _DeviceControlPageState extends State<DeviceControlPage> {
                 );
               }),
 
-              // Capability-driven controls (Fan speed, Dimmer, CCT) when declared by product catalog
+              // Capability-driven controls (Fan speed, Dimmer, CCT, Curtain) when declared by product catalog
               if (_variant != null)
                 for (final ch in _variant!.channels)
                   if (ch.capabilities.contains('fan_speed') ||
                       ch.capabilities.contains('brightness') ||
-                      ch.capabilities.contains('color_temperature')) ...[
+                      ch.capabilities.contains('color_temperature') ||
+                      ch.capabilities.contains('curtain') ||
+                      ch.capabilities.contains('position')) ...[
                     const SizedBox(height: 8),
                     if (ch.capabilities.contains('fan_speed'))
                       Padding(
@@ -1979,10 +1983,10 @@ class _DeviceControlPageState extends State<DeviceControlPage> {
                           maxSpeed: (ch.capabilityConfigs['fan_speed']?['maxSpeed'] as num?)?.toInt() ?? 5,
                           onSpeedChanged: (spd) {
                             setState(() => _channelFanSpeeds[ch.channelIndex] = spd);
-                            widget.homeController.setDeviceChannelPower(
+                            widget.homeController.setDeviceCapabilityValue(
                               deviceId: liveDevice.id,
                               channelIndex: ch.channelIndex,
-                              value: spd > 0,
+                              payload: {'fanSpeed': spd, 'power': spd > 0},
                             );
                           },
                         ),
@@ -1995,10 +1999,10 @@ class _DeviceControlPageState extends State<DeviceControlPage> {
                           level: _channelBrightness[ch.channelIndex] ?? 100,
                           onLevelChanged: (lvl) {
                             setState(() => _channelBrightness[ch.channelIndex] = lvl);
-                            widget.homeController.setDeviceChannelPower(
+                            widget.homeController.setDeviceCapabilityValue(
                               deviceId: liveDevice.id,
                               channelIndex: ch.channelIndex,
-                              value: lvl > 0,
+                              payload: {'brightness': lvl, 'power': lvl > 0},
                             );
                           },
                         ),
@@ -2011,10 +2015,44 @@ class _DeviceControlPageState extends State<DeviceControlPage> {
                           kelvin: _channelKelvins[ch.channelIndex] ?? 4000,
                           onKelvinChanged: (k) {
                             setState(() => _channelKelvins[ch.channelIndex] = k);
+                            widget.homeController.setDeviceCapabilityValue(
+                              deviceId: liveDevice.id,
+                              channelIndex: ch.channelIndex,
+                              payload: {'cct': k, 'colorTemp': k},
+                            );
+                          },
+                        ),
+                      ),
+                    if (ch.capabilities.contains('curtain') || ch.capabilities.contains('position'))
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: CurtainControl(
+                          label: '${_getChannelName(ch.channelIndex, liveDevice)} Position',
+                          position: _channelBrightness[ch.channelIndex] ?? 0,
+                          onPositionChanged: (pos) {
+                            setState(() => _channelBrightness[ch.channelIndex] = pos);
+                            widget.homeController.setDeviceCapabilityValue(
+                              deviceId: liveDevice.id,
+                              channelIndex: ch.channelIndex,
+                              payload: {'curtainPosition': pos, 'position': pos},
+                            );
+                          },
+                          onAction: (act) {
+                            widget.homeController.setDeviceCapabilityValue(
+                              deviceId: liveDevice.id,
+                              channelIndex: ch.channelIndex,
+                              payload: {'curtainAction': act},
+                            );
                           },
                         ),
                       ),
                   ],
+
+              if (liveDevice.model.toLowerCase().contains('sensor') ||
+                  (_variant?.capabilities.any((c) => c == 'temperature' || c == 'humidity' || c == 'motion') ?? false)) ...[
+                const SizedBox(height: 12),
+                const SensorReadingsCard(),
+              ],
 
               if (hasEnergyMonitoring) ...[
                 const SizedBox(height: 20),

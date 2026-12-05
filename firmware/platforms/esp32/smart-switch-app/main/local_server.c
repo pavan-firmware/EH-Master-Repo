@@ -16,6 +16,10 @@
 #include "lwip/sockets.h"
 #include "lwip/sys.h"
 #include "relay_manager.h"
+#include "fan_manager.h"
+#include "light_manager.h"
+#include "curtain_manager.h"
+#include "sensor_manager.h"
 #include "ota_manager.h"
 #include "lan_security.h"
 #include "reset_button.h"
@@ -981,7 +985,23 @@ static esp_err_t state_get_handler(httpd_req_t *req) {
     cJSON *ch = cJSON_CreateObject();
     cJSON_AddNumberToObject(ch, "channelIndex", i);
     cJSON_AddBoolToObject(ch, "power", relay_manager_get_power((uint8_t)i));
+    cJSON_AddNumberToObject(ch, "fanSpeed", fan_manager_get_speed((uint8_t)i));
+    cJSON_AddNumberToObject(ch, "brightness", light_manager_get_brightness((uint8_t)i));
+    cJSON_AddNumberToObject(ch, "cct", light_manager_get_cct((uint8_t)i));
+    cJSON_AddNumberToObject(ch, "curtainPosition", curtain_manager_get_position((uint8_t)i));
+    cJSON_AddStringToObject(ch, "curtainAction",
+                            curtain_manager_action_str(curtain_manager_get_action((uint8_t)i)));
     cJSON_AddItemToArray(channels, ch);
+  }
+  eh_sensor_readings_t sr;
+  sensor_manager_get_readings(&sr);
+  cJSON *sensors = cJSON_AddObjectToObject(root, "sensors");
+  if (sensors) {
+    cJSON_AddNumberToObject(sensors, "temperatureC", (double)sr.temperature_mc / 1000.0);
+    cJSON_AddNumberToObject(sensors, "humidityPct", (double)sr.humidity_pct_x10 / 10.0);
+    cJSON_AddNumberToObject(sensors, "lux", (double)sr.lux);
+    cJSON_AddBoolToObject(sensors, "motionDetected", sr.motion_detected);
+    cJSON_AddNumberToObject(sensors, "batteryPct", sr.battery_pct);
   }
   add_active_routines_array(root);
 
@@ -1067,8 +1087,23 @@ static esp_err_t control_post_handler(httpd_req_t *req) {
     is_toggle = true;
   }
 
+  cJSON *fan_item = cJSON_GetObjectItem(root, "fanSpeed");
+  if (!fan_item) fan_item = cJSON_GetObjectItem(root, "speed");
+  cJSON *bri_item = cJSON_GetObjectItem(root, "brightness");
+  cJSON *cct_item = cJSON_GetObjectItem(root, "cct");
+  if (!cct_item) cct_item = cJSON_GetObjectItem(root, "colorTemp");
+  cJSON *pos_item = cJSON_GetObjectItem(root, "curtainPosition");
+  if (!pos_item) pos_item = cJSON_GetObjectItem(root, "position");
+  cJSON *c_act_item = cJSON_GetObjectItem(root, "curtainAction");
+
+  bool has_cap_cmd = (fan_item && cJSON_IsNumber(fan_item)) ||
+                     (bri_item && cJSON_IsNumber(bri_item)) ||
+                     (cct_item && cJSON_IsNumber(cct_item)) ||
+                     (pos_item && cJSON_IsNumber(pos_item)) ||
+                     (c_act_item && cJSON_IsString(c_act_item));
+
   if (!ch_item || !cJSON_IsNumber(ch_item) ||
-      (!is_toggle && (!pwr_item || !cJSON_IsBool(pwr_item)))) {
+      (!is_toggle && !has_cap_cmd && (!pwr_item || !cJSON_IsBool(pwr_item)))) {
     cJSON_Delete(root);
     httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST,
                         "Missing channel or power parameters");
@@ -1081,7 +1116,7 @@ static esp_err_t control_post_handler(httpd_req_t *req) {
     ESP_LOGI(TAG, "LOCAL_LAN_COMMAND_RECEIVED channel=%d action=TOGGLE",
              channel);
     success = relay_manager_toggle_power(channel, "LOCAL_HTTP");
-  } else {
+  } else if (pwr_item && cJSON_IsBool(pwr_item)) {
     bool power = cJSON_IsTrue(pwr_item);
     ESP_LOGI(TAG, "LOCAL_LAN_COMMAND_RECEIVED channel=%d power=%s", channel,
              power ? "ON" : "OFF");
@@ -1093,10 +1128,49 @@ static esp_err_t control_post_handler(httpd_req_t *req) {
     success = relay_manager_set_power(channel, power, "LOCAL_HTTP");
   }
 
+  if (fan_item && cJSON_IsNumber(fan_item)) {
+    int spd = fan_item->valueint;
+    if (spd < 0) spd = 0;
+    if (spd > EH_FAN_MAX_SPEED) spd = EH_FAN_MAX_SPEED;
+    success = fan_manager_set_speed(channel, (uint8_t)spd) || success;
+  }
+  if (bri_item && cJSON_IsNumber(bri_item)) {
+    int lvl = bri_item->valueint;
+    if (lvl < 0) lvl = 0;
+    if (lvl > 100) lvl = 100;
+    success = light_manager_set_brightness(channel, (uint8_t)lvl) || success;
+  }
+  if (cct_item && cJSON_IsNumber(cct_item)) {
+    int k = cct_item->valueint;
+    if (k < EH_LIGHT_CCT_MIN) k = EH_LIGHT_CCT_MIN;
+    if (k > EH_LIGHT_CCT_MAX) k = EH_LIGHT_CCT_MAX;
+    success = light_manager_set_cct(channel, (uint16_t)k) || success;
+  }
+  if (pos_item && cJSON_IsNumber(pos_item)) {
+    int pos = pos_item->valueint;
+    if (pos < 0) pos = 0;
+    if (pos > 100) pos = 100;
+    success = curtain_manager_set_position(channel, (uint8_t)pos) || success;
+  }
+  if (c_act_item && cJSON_IsString(c_act_item)) {
+    const char *act = c_act_item->valuestring;
+    if (strcasecmp(act, "open") == 0) {
+      success = curtain_manager_command(channel, EH_CURTAIN_OPEN) || success;
+    } else if (strcasecmp(act, "close") == 0) {
+      success = curtain_manager_command(channel, EH_CURTAIN_CLOSE) || success;
+    } else {
+      success = curtain_manager_command(channel, EH_CURTAIN_STOP) || success;
+    }
+  }
+
   cJSON *resp = cJSON_CreateObject();
   cJSON_AddBoolToObject(resp, "success", success);
   cJSON_AddNumberToObject(resp, "channel", channel);
   cJSON_AddBoolToObject(resp, "power", relay_manager_get_power(channel));
+  cJSON_AddNumberToObject(resp, "fanSpeed", fan_manager_get_speed(channel));
+  cJSON_AddNumberToObject(resp, "brightness", light_manager_get_brightness(channel));
+  cJSON_AddNumberToObject(resp, "cct", light_manager_get_cct(channel));
+  cJSON_AddNumberToObject(resp, "curtainPosition", curtain_manager_get_position(channel));
   cJSON_AddStringToObject(resp, "mode", "LOCAL_LAN");
 
   const char *response_str = cJSON_PrintUnformatted(resp);
@@ -1874,6 +1948,11 @@ bool local_server_start(void) {
     s_prev_local_powers[i] = relay_manager_get_power((uint8_t)(i + 1));
   }
   s_prev_local_init = true;
+
+  fan_manager_init();
+  light_manager_init();
+  curtain_manager_init();
+  sensor_manager_init();
 
   httpd_config_t config = HTTPD_DEFAULT_CONFIG();
   config.server_port = 80;

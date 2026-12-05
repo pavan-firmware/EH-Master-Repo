@@ -1221,6 +1221,54 @@ class LocalLanDeviceService {
     return allSuccess;
   }
 
+  /// Sends a capability-specific command (fanSpeed, brightness, cct, curtainPosition, curtainAction)
+  /// directly to the ESP32 over LAN or via active Smart Hub.
+  Future<bool> sendLocalCapabilityCommand({
+    required String deviceId,
+    required int channelIndex,
+    required Map<String, dynamic> payload,
+    String? explicitIp,
+  }) async {
+    final bodyMap = <String, dynamic>{
+      'deviceId': deviceId,
+      'channel': channelIndex,
+      'channelIndex': channelIndex,
+      ...payload,
+    };
+    final body = json.encode(bodyMap);
+
+    final isHubActive = _cachedHubHost != null &&
+        _lastHubSeenAt != null &&
+        DateTime.now().difference(_lastHubSeenAt!).inSeconds < 60;
+    if (isHubActive) {
+      try {
+        final hubRes = await _client
+            .post(
+              Uri.parse('http://$_cachedHubHost:4210/api/v1/control'),
+              headers: {'Content-Type': 'application/json', 'Connection': 'close'},
+              body: body,
+            )
+            .timeout(const Duration(milliseconds: 2000));
+        if (hubRes.statusCode >= 200 && hubRes.statusCode < 300) return true;
+      } catch (_) {}
+    }
+
+    final ip = explicitIp ?? getDeviceIp(deviceId);
+    if (ip == null || ip.isEmpty) return false;
+    try {
+      final res = await _client
+          .post(
+            Uri.parse('http://$ip/api/v1/control'),
+            headers: {'Content-Type': 'application/json', 'Connection': 'close'},
+            body: body,
+          )
+          .timeout(const Duration(milliseconds: 2000));
+      return res.statusCode >= 200 && res.statusCode < 300;
+    } catch (_) {
+      return false;
+    }
+  }
+
   /// Queries all edge routines stored directly on the physical ESP32 board
   Future<List<Map<String, dynamic>>?> fetchLocalRoutines({
     required String deviceId,
