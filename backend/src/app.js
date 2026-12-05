@@ -1035,13 +1035,16 @@ function createApp(options = {}) {
     }
 
     try {
-      // Strip spoofable internal role/user override headers from external HTTP callers
+      // Strip spoofable internal role/user/proxy override headers from external HTTP callers
       if (req.headers) {
         delete req.headers['x-admin-role'];
         delete req.headers['x-operator-role'];
         delete req.headers['x-diagnostic-role'];
         delete req.headers['x-user-role'];
         delete req.headers['x-user-id'];
+        delete req.headers['x-home-id'];
+        delete req.headers['x-internal-proxy-auth'];
+        delete req.headers['x-client-cert-fingerprint'];
       }
       const parsedUrl = new URL(req.url, 'http://127.0.0.1');
       const pathname = parsedUrl.pathname;
@@ -1144,7 +1147,7 @@ function createApp(options = {}) {
 
       // Extract deviceId from url if present (/api/v1/devices/:deviceId/...)
       const deviceMatch = pathname.match(/^\/api\/v1\/devices\/([^\/]+)/);
-      if (deviceMatch && deviceMatch[1] && deviceMatch[1] !== 'register' && deviceMatch[1] !== 'confirm-provisioning' && !pathname.endsWith('/claim') && !pathname.endsWith('/unclaim')) {
+      if (deviceMatch && deviceMatch[1] && deviceMatch[1] !== 'register' && deviceMatch[1] !== 'confirm-provisioning' && !pathname.endsWith('/claim')) {
         deviceIdParam = deviceMatch[1];
       }
 
@@ -1190,6 +1193,10 @@ function createApp(options = {}) {
           requiredCapability = 'canManageMembers';
         } else if (pathname.includes('/invitations') && (method === 'POST' || method === 'DELETE')) {
           requiredCapability = 'canManageMembers';
+        } else if (pathname.startsWith('/api/v1/devices/') && pathname.includes('/channels') && (method === 'PATCH' || method === 'POST' || method === 'DELETE')) {
+          requiredCapability = 'canManageDevices';
+        } else if (pathname.startsWith('/api/v1/devices/') && (pathname.endsWith('/unclaim') || pathname.endsWith('/reset')) && method === 'POST') {
+          requiredCapability = 'canManageDevices';
         }
 
         const authCheck = await homeAuthService.authorizeRequest({
@@ -1270,7 +1277,7 @@ function createApp(options = {}) {
 
     // 8. Route to Provisioning & Claim Router
     if (pathname.startsWith('/api/v1/provisioning/') || (pathname.startsWith('/api/v1/devices/') && (pathname.endsWith('/claim') || pathname.endsWith('/unclaim') || pathname.endsWith('/reset') || pathname.endsWith('/confirm-provisioning')))) {
-      const remoteAddress = (req.socket && req.socket.remoteAddress) || '127.0.0.1';
+      const remoteAddress = (req.socket && req.socket.remoteAddress) || '';
       const actorUserId = req.user ? req.user.id : (req.actorContext ? req.actorContext.userId : null);
       const result = await provisioningRouter.handle(method, pathname, { ...body, actorUserId }, req.headers, remoteAddress);
       return sendJsonResponse(res, result.status, result.body);
@@ -1339,7 +1346,14 @@ function createApp(options = {}) {
       (pathname.startsWith('/api/v1/devices/') && pathname.includes('/integrations')) ||
       (pathname.startsWith('/api/v1/homes/') && pathname.includes('/integrations'))
     ) {
-      const result = await matterApiRouter.handleRequest(method, pathname, body, req.headers || {});
+      const matterActor = req.user
+        ? {
+            userId: req.user.id,
+            homeId: (req.actorContext && req.actorContext.homeId) || (body && body.homeId) || (query && query.homeId) || null,
+            role: (req.actorContext && req.actorContext.role) || req.user.role || 'USER'
+          }
+        : null;
+      const result = await matterApiRouter.handleRequest(method, pathname, body, req.headers || {}, matterActor);
       return sendJsonResponse(res, result.statusCode, result.body);
     }
 

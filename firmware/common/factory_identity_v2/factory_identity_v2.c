@@ -177,6 +177,7 @@ esp_err_t factory_identity_v2_init(void)
     ESP_LOGI(TAG, "Factory Identity v2 loaded. DeviceID: %s, Serial: %s, Consumed: %d",
              s_identity.device_id, s_identity.serial_number, s_identity.commissioning_secret_consumed);
 
+#if defined(CONFIG_EH_DEV_ALLOW_QR_PRINT) && CONFIG_EH_DEV_ALLOW_QR_PRINT
     if (s_identity.is_development && !s_identity.commissioning_secret_consumed) {
         char comm_sec_hex[65];
         for (int i = 0; i < 32; i++) {
@@ -194,6 +195,7 @@ esp_err_t factory_identity_v2_init(void)
         ESP_LOGI(TAG, "DEV_COMMISSIONING_QR: EH1:%s:%s:%s:123456",
                  s_identity.device_id, qr_sku, comm_sec_hex);
     }
+#endif
     return ESP_OK;
 }
 

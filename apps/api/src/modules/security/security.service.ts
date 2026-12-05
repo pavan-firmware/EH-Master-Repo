@@ -13,6 +13,7 @@ import { ISecurityRepository } from './security.repository';
 import { AuditService } from '../audit/audit.service';
 import { AuditRepository } from '../audit/audit.repository';
 import { FastifyReply, FastifyRequest } from 'fastify';
+import { createHmac, timingSafeEqual } from 'node:crypto';
 
 export interface AuthenticationParams {
   authHeader?: string;
@@ -95,16 +96,42 @@ export class SecurityService {
 
     try {
       if (token.startsWith('ey') && token.includes('.')) {
-        // JWT Token
+        // Signed HS256 JWT verification (never decode unverified claims)
         const jwtParts = token.split('.');
-        const payloadBase64 = jwtParts[1] || '';
-        const decodedJson = Buffer.from(payloadBase64, 'base64').toString('utf8');
-        const claims = JSON.parse(decodedJson);
+        if (jwtParts.length !== 3 || !jwtParts[0] || !jwtParts[1] || !jwtParts[2]) {
+          throw new Error('Malformed JWT structure');
+        }
+        const envSecret = process.env.AUTH_TOKEN_SECRET;
+        if (
+          process.env.NODE_ENV === 'production' &&
+          (!envSecret || envSecret === 'eh-home-local-auth-secret-change-me')
+        ) {
+          throw new Error('Production AUTH_TOKEN_SECRET is not configured');
+        }
+        const signingSecret = envSecret || 'eh-home-local-auth-secret-change-me';
+        const header = JSON.parse(Buffer.from(jwtParts[0], 'base64url').toString('utf8'));
+        if (header.alg !== 'HS256') {
+          throw new Error('Unsupported JWT algorithm');
+        }
+        const expectedSig = createHmac('sha256', signingSecret)
+          .update(`${jwtParts[0]}.${jwtParts[1]}`)
+          .digest('base64url');
+        const sigA = Buffer.from(jwtParts[2], 'utf8');
+        const sigB = Buffer.from(expectedSig, 'utf8');
+        if (sigA.length !== sigB.length || !timingSafeEqual(sigA, sigB)) {
+          throw new Error('Invalid JWT signature');
+        }
+        const claims = JSON.parse(Buffer.from(jwtParts[1], 'base64url').toString('utf8'));
+        if (typeof claims.exp === 'number' && claims.exp * 1000 <= Date.now()) {
+          throw new Error('JWT token expired');
+        }
         principalId = claims.sub || claims.id || claims.userId;
         fallbackEmail = claims.email;
         fallbackRole = claims.role;
+      } else if (process.env.NODE_ENV === 'production') {
+        throw new Error('Raw bearer principal tokens are disabled in production');
       } else {
-        // Direct Principal ID or Mock Token (e.g. 'token-user-123' or 'admin-user-id')
+        // Direct Principal ID or Mock Token in dev/test only (e.g. 'token-user-123' or 'admin-user-id')
         principalId = token.startsWith('token-') ? token.slice(6) : token;
       }
     } catch {

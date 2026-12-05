@@ -98,6 +98,48 @@ class RecoveryService {
     this.activeRestoreLock = null; // Enforces single active restore operation
   }
 
+  async _listTableRows(tableName) {
+    if (!this.db) return [];
+    if (this.db.tables && typeof this.db.getTable === 'function') {
+      if (!this.db.tables.has(tableName)) return [];
+      return Array.from(this.db.getTable(tableName).values());
+    }
+    if (typeof this.db.find === 'function') {
+      try {
+        return await this.db.find(tableName, {});
+      } catch (_) {
+        return [];
+      }
+    }
+    return [];
+  }
+
+  async _upsertTableRow(tableName, recId, record) {
+    if (!this.db) return;
+    if (this.db.tables && typeof this.db.getTable === 'function') {
+      if (!this.db.tables.has(tableName)) {
+        this.db.tables.set(tableName, new Map());
+      }
+      this.db.getTable(tableName).set(recId, record);
+      return;
+    }
+    if (typeof this.db.findById === 'function') {
+      try {
+        const existing = await this.db.findById(tableName, recId);
+        if (existing && typeof this.db.update === 'function') {
+          await this.db.update(tableName, recId, record);
+        } else if (typeof this.db.insert === 'function') {
+          await this.db.insert(tableName, recId, record);
+        }
+      } catch (_) {}
+    }
+  }
+
+  async _countTableRows(tableName) {
+    const rows = await this._listTableRows(tableName);
+    return rows.length;
+  }
+
   // ===========================================================================
   // 1. Secret Sanitization & Inspection Utilities
   // ===========================================================================
@@ -191,10 +233,8 @@ class RecoveryService {
 
         let records = [];
         try {
-          const tbl = this.db.getTable(tableName);
-          records = Array.from(tbl.values());
+          records = await this._listTableRows(tableName);
         } catch (_) {
-          // Table might not exist or be empty
           records = [];
         }
 
@@ -513,31 +553,25 @@ class RecoveryService {
 
     // 3. Conflict Detection against current live database state
     try {
-      // Check device trust conflicts
-      if (this.db.tables.has('device_revocations')) {
-        const liveRevocations = Array.from(this.db.getTable('device_revocations').values());
-        for (const rev of liveRevocations) {
-          conflicts.push({
-            entityType: 'device',
-            entityId: rev.device_id,
-            conflictType: 'REVOKED_IN_DB_TRUSTED_IN_BACKUP',
-            resolution: 'PRESERVE_REVOCATION'
-          });
-        }
+      const liveRevocations = await this._listTableRows('device_revocations');
+      for (const rev of liveRevocations) {
+        conflicts.push({
+          entityType: 'device',
+          entityId: rev.device_id,
+          conflictType: 'REVOKED_IN_DB_TRUSTED_IN_BACKUP',
+          resolution: 'PRESERVE_REVOCATION'
+        });
       }
 
-      // Check decommissioned devices
-      if (this.db.tables.has('device_trust_states')) {
-        const liveTrust = Array.from(this.db.getTable('device_trust_states').values());
-        for (const tr of liveTrust) {
-          if (tr.trust_state === 'DECOMMISSIONED') {
-            conflicts.push({
-              entityType: 'device',
-              entityId: tr.device_id,
-              conflictType: 'DECOMMISSIONED_IN_DB',
-              resolution: 'PRESERVE_DECOMMISSIONED'
-            });
-          }
+      const liveTrust = await this._listTableRows('device_trust_states');
+      for (const tr of liveTrust) {
+        if (tr.trust_state === 'DECOMMISSIONED') {
+          conflicts.push({
+            entityType: 'device',
+            entityId: tr.device_id,
+            conflictType: 'DECOMMISSIONED_IN_DB',
+            resolution: 'PRESERVE_DECOMMISSIONED'
+          });
         }
       }
     } catch (_) {
@@ -630,18 +664,14 @@ class RecoveryService {
 
       // Capture currently active revocations and decommissioned devices before restore
       const liveRevocations = new Map();
-      if (this.db.tables.has('device_revocations')) {
-        for (const r of this.db.getTable('device_revocations').values()) {
-          liveRevocations.set(r.device_id, r);
-        }
+      for (const r of await this._listTableRows('device_revocations')) {
+        liveRevocations.set(r.device_id, r);
       }
 
       const liveDecommissioned = new Set();
-      if (this.db.tables.has('device_trust_states')) {
-        for (const t of this.db.getTable('device_trust_states').values()) {
-          if (t.trust_state === 'DECOMMISSIONED') {
-            liveDecommissioned.add(t.device_id);
-          }
+      for (const t of await this._listTableRows('device_trust_states')) {
+        if (t.trust_state === 'DECOMMISSIONED') {
+          liveDecommissioned.add(t.device_id);
         }
       }
 
@@ -665,12 +695,6 @@ class RecoveryService {
 
         const fileObj = await this.provider.readBackupObject(backupId, objMeta.objectKey);
         const records = fileObj.data;
-
-        if (!this.db.tables.has(tableName)) {
-          this.db.tables.set(tableName, new Map());
-        }
-
-        const tbl = this.db.getTable(tableName);
 
         // Apply records
         for (const record of records) {
@@ -698,16 +722,13 @@ class RecoveryService {
             }
           }
 
-          tbl.set(recId, record);
+          await this._upsertTableRow(tableName, recId, record);
         }
       }
 
       // Re-insert live revocations to guarantee no loss
-      if (this.db.tables.has('device_revocations')) {
-        const revTbl = this.db.getTable('device_revocations');
-        for (const [devId, revRec] of liveRevocations.entries()) {
-          revTbl.set(revRec.id || devId, revRec);
-        }
+      for (const [devId, revRec] of liveRevocations.entries()) {
+        await this._upsertTableRow('device_revocations', revRec.id || devId, revRec);
       }
 
       // 4. STAGE: VERIFY & RECONCILE
@@ -722,21 +743,17 @@ class RecoveryService {
       };
 
       // Count preserved expired credentials & re-evaluate device trust
-      if (this.db.tables.has('device_credential_lifecycle')) {
-        const creds = Array.from(this.db.getTable('device_credential_lifecycle').values());
-        reconciliation.expiredCredentialsPreserved = creds.filter(c => c.status === 'EXPIRED').length;
-      }
+      const creds = await this._listTableRows('device_credential_lifecycle');
+      reconciliation.expiredCredentialsPreserved = creds.filter(c => c.status === 'EXPIRED').length;
 
-      if (this.db.tables.has('devices')) {
-        const devices = Array.from(this.db.getTable('devices').values());
-        for (const dev of devices) {
-          if (this.deviceTrustService) {
-            try {
-              await this.deviceTrustService.evaluateTrustState(dev.id);
-              reconciliation.trustReEvaluatedCount++;
-            } catch (_) {
-              reconciliation.warnings.push(`Device ${dev.id} trust re-evaluation deferred`);
-            }
+      const devices = await this._listTableRows('devices');
+      for (const dev of devices) {
+        if (this.deviceTrustService) {
+          try {
+            await this.deviceTrustService.evaluateTrustState(dev.id);
+            reconciliation.trustReEvaluatedCount++;
+          } catch (_) {
+            reconciliation.warnings.push(`Device ${dev.id} trust re-evaluation deferred`);
           }
         }
       }
@@ -825,11 +842,11 @@ class RecoveryService {
     const createdAt = new Date().toISOString();
 
     const stateSummary = {
-      userCount: this.db.tables.has('users') ? this.db.getTable('users').size : 0,
-      homeCount: this.db.tables.has('homes') ? this.db.getTable('homes').size : 0,
-      deviceCount: this.db.tables.has('devices') ? this.db.getTable('devices').size : 0,
-      revokedDeviceCount: this.db.tables.has('device_revocations') ? this.db.getTable('device_revocations').size : 0,
-      automationCount: this.db.tables.has('automations') ? this.db.getTable('automations').size : 0
+      userCount: await this._countTableRows('users'),
+      homeCount: await this._countTableRows('homes'),
+      deviceCount: await this._countTableRows('devices'),
+      revokedDeviceCount: await this._countTableRows('device_revocations'),
+      automationCount: await this._countTableRows('automations')
     };
 
     const record = await this.repo.createRecoveryCheckpoint({

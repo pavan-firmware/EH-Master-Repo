@@ -382,6 +382,11 @@ eh_mqtt_err_t eh_mqtt_parse_command(
             memcpy(out_cmd->ota_sha256, o_str, o_len);
             out_cmd->ota_sha256[o_len] = '\0';
         }
+        o_str = _json_get_string(json_payload, payload_len, "ed25519Signature", &o_len);
+        if (o_str && o_len > 0 && o_len < sizeof(out_cmd->ota_ed25519_signature)) {
+            memcpy(out_cmd->ota_ed25519_signature, o_str, o_len);
+            out_cmd->ota_ed25519_signature[o_len] = '\0';
+        }
         int64_t bsz = _json_get_int64(json_payload, payload_len, "binarySizeBytes");
         if (bsz > 0) {
             out_cmd->ota_binary_size_bytes = (size_t)bsz;

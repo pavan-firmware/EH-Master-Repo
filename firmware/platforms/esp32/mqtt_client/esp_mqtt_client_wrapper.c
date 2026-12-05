@@ -125,7 +125,7 @@ static void _mqtt_event_handler(void *handler_args, esp_event_base_t base,
                           ? (size_t)event->topic_len : sizeof(topic_buf) - 1;
         memcpy(topic_buf, event->topic, copy_len);
 
-        if (strncmp(topic_buf, client->cmd_topic, strlen(client->cmd_topic)) != 0) {
+        if (strcmp(topic_buf, client->cmd_topic) != 0) {
             ESP_LOGW(TAG, "Message on unexpected topic: %s — ACL breach?", topic_buf);
             break;
         }

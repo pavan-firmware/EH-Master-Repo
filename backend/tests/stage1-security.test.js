@@ -125,6 +125,67 @@ async function run() {
   assert.strictEqual(fpRes.status, 200);
   console.log('  [PASS] 5. Support tickets & forgot-password endpoint working');
 
+  // 5b. Wave A Cross-Tenant & Privilege Escalation Regression Checks
+  const homeB = await callApp(app, 'POST', '/api/v1/homes', { name: 'Bob Home' }, tokenB);
+  assert.strictEqual(homeB.status, 201);
+  const homeBId = homeB.json.data.id;
+  const devBobId = '0194fe23-7a1b-7890-a123-456789bbbbbb';
+  await db.insert('devices', devBobId, {
+    id: devBobId,
+    serial_number: 'SN-BOB-001',
+    product_variant_id: 'eh-smart-switch-3x',
+    hardware_revision: 'HW_1_0',
+    firmware_family: 'esp32c6-switch-platform',
+    firmware_version: '1.0.0',
+  });
+  await db.insert('device_authorizations', devBobId, {
+    device_id: devBobId,
+    home_id: homeBId,
+    claimed_by_user_id: loginB.json.data.user.id,
+    claimed_at: new Date().toISOString(),
+  });
+
+  // Cross-tenant /commands/send hijack attempt: Alice passes homeAId + Bob's deviceId
+  const hijackCmd = await callApp(app, 'POST', '/api/v1/commands/send', {
+    homeId: homeAId,
+    deviceId: devBobId,
+    channelIndex: 1,
+    action: 'setPower',
+    params: { power: true },
+    commandId: '0194fe23-7a1b-7890-a123-456789cccccc',
+    idempotencyKey: 'hijack-test-1',
+  }, tokenA);
+  assert.strictEqual(hijackCmd.status, 403);
+  const bobAuthAfter = await db.findById('device_authorizations', devBobId);
+  assert.strictEqual(bobAuthAfter.home_id, homeBId, 'Bob device authorization must NEVER rebind to Alice home');
+
+  // OWNER role must not pass DeviceTrust admin endpoint
+  const trustAdminAttempt = await callApp(app, 'GET', '/api/v1/admin/device-trust/quarantined', null, tokenA, {
+    'x-user-role': 'OWNER',
+    'x-admin-role': 'true',
+  });
+  assert.strictEqual(trustAdminAttempt.status, 403);
+
+  // Unauthenticated and cross-tenant OTA telemetry updates rejected
+  assert.strictEqual((await callApp(app, 'POST', '/api/v1/ota/telemetry/success', { deviceId: devBobId, installedVersion: '9.9.9' })).status, 401);
+  assert.strictEqual((await callApp(app, 'POST', '/api/v1/ota/telemetry/success', { deviceId: devBobId, installedVersion: '9.9.9' }, tokenA)).status, 403);
+
+  // Matter endpoint rejects cross-tenant device read even with spoofed x-home-id
+  const matterSpoof = await callApp(app, 'GET', `/api/v1/devices/${devBobId}/matter`, null, tokenA, {
+    'x-home-id': homeAId,
+  });
+  assert.strictEqual(matterSpoof.status, 403);
+
+  // RealtimeEventBus must never broadcast Home B events to Home A subscribers when Home B has 0 listeners
+  const { RealtimeEventBus } = require('../src/services/realtime-event-bus');
+  const isoBus = new RealtimeEventBus();
+  const aliceStreamEvents = [];
+  isoBus.subscribe(homeAId, (ev) => aliceStreamEvents.push(ev));
+  isoBus.publish({ homeId: homeBId, type: 'device.state', deviceId: devBobId, payload: { power: true } });
+  isoBus.publish({ homeId: 'global', type: 'system.ping', payload: { ok: true } });
+  assert.strictEqual(aliceStreamEvents.length, 0, 'Home A must not receive Home B or global events');
+  console.log('  [PASS] 5b. Wave A cross-tenant hijack, OTA telemetry, Matter spoofing & SSE isolation checks passed');
+
   // 6. Logout revokes Bearer access token immediately
   const logoutRes = await callApp(app, 'DELETE', '/api/v1/auth/logout', { refreshToken: refreshA }, tokenA);
   assert.strictEqual(logoutRes.status, 200);

@@ -38,4 +38,16 @@ menu "EH Home Product Variant Configuration"
         help
             Enable UART BL0942 energy metering telemetry driver (EM model variant).
 
+    config EH_OTA_REQUIRE_SIGNATURE
+        bool "Require SHA-256 and Ed25519 signature for every OTA manifest"
+        default y
+        help
+            Reject OTA updates that omit sha256 or ed25519Signature across HTTP, HTTPS, and MQTT.
+
+    config EH_DEV_ALLOW_QR_PRINT
+        bool "Allow printing plaintext commissioning QR secret to UART in development"
+        default n
+        help
+            Development bench helper only. Keep disabled in production builds.
+
 endmenu

@@ -22,18 +22,26 @@ class MatterApiRouter {
     this.homeAuthService = homeAuthService;
   }
 
-  async handleRequest(method, path, body = {}, headers = {}) {
-    const actorContext = {
-      userId: headers['x-user-id'] || 'usr_owner_01',
-      homeId: headers['x-home-id'] || 'home_main',
-      role: headers['x-user-role'] || 'OWNER'
-    };
-
+  async handleRequest(method, path, body = {}, headers = {}, actorContextArg = undefined) {
     try {
-      // 1. GET /api/v1/matter/certification
+      // 1. GET /api/v1/matter/certification (public capability/status summary)
       if (method === 'GET' && path === '/api/v1/matter/certification') {
         const cert = this.matterIntegrationService.getCertificationOverview();
         return { statusCode: 200, body: { success: true, data: cert } };
+      }
+
+      if (actorContextArg === null) {
+        return { statusCode: 401, body: { success: false, error: 'Authentication required' } };
+      }
+      const actorContext = actorContextArg !== undefined
+        ? actorContextArg
+        : {
+            userId: headers['x-user-id'] || null,
+            homeId: headers['x-home-id'] || 'home_main',
+            role: headers['x-user-role'] || 'USER'
+          };
+      if (!actorContext || !actorContext.userId) {
+        return { statusCode: 401, body: { success: false, error: 'Authentication required' } };
       }
 
       // 2. GET /api/v1/devices/:deviceId/matter

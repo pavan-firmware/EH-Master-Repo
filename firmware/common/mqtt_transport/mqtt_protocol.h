@@ -115,6 +115,7 @@ typedef struct {
     char     ota_download_url[256];
     char     ota_version[32];
     char     ota_sha256[65];
+    char     ota_ed25519_signature[129];
     size_t   ota_binary_size_bytes;
 } eh_mqtt_command_t;
 

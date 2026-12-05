@@ -1,6 +1,7 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.inventoryRoutes = void 0;
+const node_crypto_1 = require("node:crypto");
 const inventory_repository_1 = require("./inventory.repository");
 const inventory_service_1 = require("./inventory.service");
 const inventory_schema_1 = require("./inventory.schema");
@@ -30,6 +31,48 @@ const inventoryRoutes = async (fastify) => {
     }
     const repository = new inventory_repository_1.InventoryRepository(db);
     const service = new inventory_service_1.InventoryService(repository);
+    // Enforce factory operator authentication when FACTORY_API_KEY is configured or in production.
+    fastify.addHook('preHandler', async (request, reply) => {
+        const configuredKey = process.env.FACTORY_API_KEY || '';
+        const enforceAuth = process.env.NODE_ENV === 'production' || configuredKey.length > 0;
+        if (!enforceAuth)
+            return;
+        const factoryKeyHdr = String(request.headers['x-factory-key'] || '');
+        if (configuredKey && factoryKeyHdr) {
+            const a = Buffer.from(factoryKeyHdr, 'utf8');
+            const b = Buffer.from(configuredKey, 'utf8');
+            if (a.length === b.length && (0, node_crypto_1.timingSafeEqual)(a, b)) {
+                return;
+            }
+        }
+        const authHdr = String(request.headers.authorization || '');
+        if (authHdr.startsWith('Bearer ')) {
+            const tok = authHdr.slice(7).trim();
+            const parts = tok.split('.');
+            const secret = process.env.AUTH_TOKEN_SECRET;
+            if (parts.length === 3 && secret && secret !== 'eh-home-local-auth-secret-change-me') {
+                try {
+                    const expected = (0, node_crypto_1.createHmac)('sha256', secret).update(`${parts[0]}.${parts[1]}`).digest('base64url');
+                    const sigA = Buffer.from(parts[2], 'utf8');
+                    const sigB = Buffer.from(expected, 'utf8');
+                    if (sigA.length === sigB.length && (0, node_crypto_1.timingSafeEqual)(sigA, sigB)) {
+                        const claims = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8'));
+                        const role = String(claims.role || '').toUpperCase();
+                        if ((typeof claims.exp !== 'number' || claims.exp * 1000 > Date.now()) &&
+                            ['ADMIN', 'OPERATOR', 'SUPERADMIN', 'PLATFORM_ADMIN', 'SERVICE'].includes(role)) {
+                            return;
+                        }
+                    }
+                }
+                catch (_) { }
+            }
+        }
+        return reply.status(401).send({
+            success: false,
+            error: 'UNAUTHORIZED',
+            message: 'Valid factory operator credentials required',
+        });
+    });
     // 1. POST /api/v1/inventory/register — Register provisioned device
     fastify.post('/register', { schema: inventory_schema_1.registerInventorySchema }, async (request, reply) => {
         const result = await service.registerDevice(request.body);

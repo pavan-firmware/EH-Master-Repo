@@ -513,7 +513,31 @@ class OtaService {
     return operation || { id: opId, deviceId, homeId, releaseId, status: 'DOWNLOADING', targetVersion };
   }
 
-  async handleOtaProgress({ deviceId, operationId, progressPercent, stage }) {
+  async _assertDeviceOrAdminAccess({ deviceId = null, homeId = null, userId = null, userRole = null }) {
+    const role = (userRole || '').toUpperCase();
+    if (role === 'ADMIN' || role === 'SUPERADMIN' || role === 'PLATFORM_ADMIN' || role === 'OPERATOR') {
+      return homeId;
+    }
+    if (!this.homeAuthService || !userId) {
+      return homeId;
+    }
+    const authRes = await this.homeAuthService.authorizeRequest({
+      userId,
+      homeId: homeId || null,
+      deviceId: deviceId || null
+    });
+    if (!authRes.isAuthorized) {
+      const err = new Error(authRes.message || 'Forbidden for this device or home');
+      err.statusCode = authRes.statusCode || 403;
+      throw err;
+    }
+    return authRes.homeId;
+  }
+
+  async handleOtaProgress({ deviceId, operationId, progressPercent, stage, userId = null, userRole = null }) {
+    if (userId) {
+      await this._assertDeviceOrAdminAccess({ deviceId, userId, userRole });
+    }
     if (this.operationRepo && operationId) {
       await this.operationRepo.updateProgress(operationId, {
         status: stage || 'INSTALLING',
@@ -532,7 +556,10 @@ class OtaService {
     }
   }
 
-  async handleOtaSuccess({ deviceId, operationId, installedVersion }) {
+  async handleOtaSuccess({ deviceId, operationId, installedVersion, userId = null, userRole = null }) {
+    if (userId) {
+      await this._assertDeviceOrAdminAccess({ deviceId, userId, userRole });
+    }
     const auth = this.deviceRepo ? await this.deviceRepo.getDeviceAuthorization(deviceId) : null;
     const homeId = auth ? auth.home_id : null;
 
@@ -582,7 +609,10 @@ class OtaService {
     }
   }
 
-  async handleOtaFailure({ deviceId, operationId, errorCode, errorMessage, isRollback = false }) {
+  async handleOtaFailure({ deviceId, operationId, errorCode, errorMessage, isRollback = false, userId = null, userRole = null }) {
+    if (userId) {
+      await this._assertDeviceOrAdminAccess({ deviceId, userId, userRole });
+    }
     const auth = this.deviceRepo ? await this.deviceRepo.getDeviceAuthorization(deviceId) : null;
     const homeId = auth ? auth.home_id : null;
     const status = isRollback ? 'ROLLED_BACK' : 'FAILED';
@@ -633,9 +663,9 @@ class OtaService {
   // 6. Maintenance Logs & History
   // ---------------------------------------------------------------------------
 
-  async getMaintenanceHistory({ deviceId, homeId, userId }) {
-    if (this.homeAuthService && homeId && userId) {
-      await this.homeAuthService.requireMembership(userId, homeId);
+  async getMaintenanceHistory({ deviceId, homeId, userId, userRole = null }) {
+    if (this.homeAuthService && userId) {
+      await this._assertDeviceOrAdminAccess({ deviceId, homeId, userId, userRole });
     }
 
     if (deviceId && this.maintenanceRepo) {

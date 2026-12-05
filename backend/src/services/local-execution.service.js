@@ -300,8 +300,12 @@ class LocalExecutionService {
         ...eventPayload
       };
       try {
-        this.eventBus.publish(`home:${eventPayload.homeId}:events`, event);
-        this.eventBus.publish(`device:${eventPayload.deviceId}:events`, event);
+        this.eventBus.publish({
+          type: eventPayload.type || 'device.local_execution',
+          homeId: eventPayload.homeId,
+          deviceId: eventPayload.deviceId,
+          payload: event
+        });
       } catch (_) {}
     }
   }
