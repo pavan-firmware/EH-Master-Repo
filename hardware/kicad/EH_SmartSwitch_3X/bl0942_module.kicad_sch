@@ -828,28 +828,34 @@
 		(uuid "0546e035-4b27-47d5-8b1a-d0e7e51c9a6c")
 	)
 	(junction
+		(at 87.63 91.44)
+		(diameter 0)
+		(color 0 0 0 0)
+		(uuid "18725f9b-dce1-4d9b-b9f6-a9424ea1ce71")
+	)
+	(junction
+		(at 87.63 82.55)
+		(diameter 0)
+		(color 0 0 0 0)
+		(uuid "58e8c0de-f8ca-4257-9c3f-b5c434e5cd3b")
+	)
+	(junction
 		(at 95.25 96.52)
 		(diameter 0)
 		(color 0 0 0 0)
 		(uuid "5def3a8c-9e64-4ce1-8a8b-53bf01ab8b3c")
 	)
 	(junction
-		(at 87.63 82.55)
-		(diameter 0)
-		(color 0 0 0 0)
-		(uuid "7a9cc7c0-beda-40b2-b30e-c9574bb44b67")
-	)
-	(junction
-		(at 87.63 91.44)
-		(diameter 0)
-		(color 0 0 0 0)
-		(uuid "7c971773-9051-437d-8684-75e04b301f45")
-	)
-	(junction
 		(at 87.63 66.04)
 		(diameter 0)
 		(color 0 0 0 0)
 		(uuid "b6c0ab89-d977-463e-8d80-f38ea197ef01")
+	)
+	(junction
+		(at 87.63 74.93)
+		(diameter 0)
+		(color 0 0 0 0)
+		(uuid "bb27df48-deed-4f8f-8bed-243cf4a7cd99")
 	)
 	(junction
 		(at 137.16 90.17)
@@ -862,12 +868,6 @@
 		(diameter 0)
 		(color 0 0 0 0)
 		(uuid "fb3200e3-3efb-4d29-acb0-87b785db556f")
-	)
-	(junction
-		(at 87.63 74.93)
-		(diameter 0)
-		(color 0 0 0 0)
-		(uuid "fb86fb20-97c5-4da1-8dda-76d54ef90379")
 	)
 	(wire
 		(pts
@@ -928,6 +928,16 @@
 			(type default)
 		)
 		(uuid "2f6ed250-ba09-4db4-91d5-8dfdca7b7998")
+	)
+	(wire
+		(pts
+			(xy 87.63 74.93) (xy 95.25 74.93)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "3b96f5dd-81ae-4a0a-ad3f-40031482e293")
 	)
 	(wire
 		(pts
@@ -1041,13 +1051,13 @@
 	)
 	(wire
 		(pts
-			(xy 87.63 74.93) (xy 95.25 74.93)
+			(xy 87.63 91.44) (xy 95.25 91.44)
 		)
 		(stroke
 			(width 0)
 			(type default)
 		)
-		(uuid "65f4452b-ae9b-4abd-855b-e6664c243da1")
+		(uuid "67acd2e2-6f6a-491b-b9b5-cd786abfcac0")
 	)
 	(wire
 		(pts
@@ -1291,16 +1301,6 @@
 	)
 	(wire
 		(pts
-			(xy 87.63 91.44) (xy 95.25 91.44)
-		)
-		(stroke
-			(width 0)
-			(type default)
-		)
-		(uuid "d7b0e139-52f6-459c-986b-0f8dfdb48d29")
-	)
-	(wire
-		(pts
 			(xy 101.6 93.98) (xy 101.6 96.52)
 		)
 		(stroke
@@ -1533,7 +1533,7 @@
 			(uuid "9cbf5f7d-c52e-4049-a391-b404bdc47466")
 		)
 		(instances
-			(project "EH_SmartSocket_3X"
+			(project "EH_SmartSwitch_3X"
 				(path "/f9d67cc4-17b1-4d90-af8c-44d151defeef/54d47146-d9b3-4fdc-9730-1c662031822e"
 					(reference "#PWR058")
 					(unit 1)
@@ -1637,7 +1637,7 @@
 			(uuid "b889d380-18a7-4580-ba4b-bc3aec8f42bd")
 		)
 		(instances
-			(project "EH_SmartSocket_3X"
+			(project "EH_SmartSwitch_3X"
 				(path "/f9d67cc4-17b1-4d90-af8c-44d151defeef/54d47146-d9b3-4fdc-9730-1c662031822e"
 					(reference "U6")
 					(unit 1)
@@ -1676,7 +1676,7 @@
 				)
 			)
 		)
-		(property "Footprint" ""
+		(property "Footprint" "Resistor_SMD:R_0603_1608Metric"
 			(at 73.152 115.57 90)
 			(hide yes)
 			(show_name no)
@@ -1716,7 +1716,7 @@
 			(uuid "d5e701d3-3e9e-4b78-a8e6-89886d2b0327")
 		)
 		(instances
-			(project "EH_SmartSocket_3X"
+			(project "EH_SmartSwitch_3X"
 				(path "/f9d67cc4-17b1-4d90-af8c-44d151defeef/54d47146-d9b3-4fdc-9730-1c662031822e"
 					(reference "R39")
 					(unit 1)
@@ -1793,7 +1793,7 @@
 			(uuid "c72d753a-e32e-438f-abb9-394c120dbb29")
 		)
 		(instances
-			(project "EH_SmartSocket_3X"
+			(project "EH_SmartSwitch_3X"
 				(path "/f9d67cc4-17b1-4d90-af8c-44d151defeef/54d47146-d9b3-4fdc-9730-1c662031822e"
 					(reference "#PWR060")
 					(unit 1)
@@ -1833,7 +1833,7 @@
 				)
 			)
 		)
-		(property "Footprint" ""
+		(property "Footprint" "Resistor_SMD:R_0603_1608Metric"
 			(at 69.85 88.138 90)
 			(hide yes)
 			(show_name no)
@@ -1873,7 +1873,7 @@
 			(uuid "167ee52f-806f-4498-a40e-2c7761435d96")
 		)
 		(instances
-			(project "EH_SmartSocket_3X"
+			(project "EH_SmartSwitch_3X"
 				(path "/f9d67cc4-17b1-4d90-af8c-44d151defeef/54d47146-d9b3-4fdc-9730-1c662031822e"
 					(reference "R19")
 					(unit 1)
@@ -1950,7 +1950,7 @@
 			(uuid "29f4f6a9-83ce-4370-aefe-144e46f422ec")
 		)
 		(instances
-			(project "EH_SmartSocket_3X"
+			(project "EH_SmartSwitch_3X"
 				(path "/f9d67cc4-17b1-4d90-af8c-44d151defeef/54d47146-d9b3-4fdc-9730-1c662031822e"
 					(reference "#PWR057")
 					(unit 1)
@@ -1990,7 +1990,7 @@
 				)
 			)
 		)
-		(property "Footprint" ""
+		(property "Footprint" "Resistor_SMD:R_0603_1608Metric"
 			(at 69.85 84.328 90)
 			(hide yes)
 			(show_name no)
@@ -2030,7 +2030,7 @@
 			(uuid "7776f22e-7c13-4ace-9a97-f91e1cc7b3e2")
 		)
 		(instances
-			(project "EH_SmartSocket_3X"
+			(project "EH_SmartSwitch_3X"
 				(path "/f9d67cc4-17b1-4d90-af8c-44d151defeef/54d47146-d9b3-4fdc-9730-1c662031822e"
 					(reference "R18")
 					(unit 1)
@@ -2040,8 +2040,7 @@
 	)
 	(symbol
 		(lib_id "Device:C")
-		(at 87.63 87.63 0)
-		(mirror y)
+		(at 87.63 87.63 180)
 		(unit 1)
 		(body_style 1)
 		(exclude_from_sim no)
@@ -2049,9 +2048,9 @@
 		(on_board yes)
 		(in_pos_files yes)
 		(dnp no)
-		(uuid "48f5b43c-f394-453a-8cdd-d8a940a7c25b")
-		(property "Reference" "C22"
-			(at 83.82 86.3599 0)
+		(uuid "40eb1ad9-8215-4ceb-a80f-34ef80a924fd")
+		(property "Reference" "C24"
+			(at 83.82 88.9001 0)
 			(show_name no)
 			(do_not_autoplace no)
 			(effects
@@ -2062,7 +2061,7 @@
 			)
 		)
 		(property "Value" "68nF"
-			(at 83.82 88.8999 0)
+			(at 83.82 86.3601 0)
 			(show_name no)
 			(do_not_autoplace no)
 			(effects
@@ -2072,8 +2071,8 @@
 				(justify left)
 			)
 		)
-		(property "Footprint" ""
-			(at 86.6648 91.44 0)
+		(property "Footprint" "Capacitor_SMD:C_0603_1608Metric"
+			(at 86.6648 83.82 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -2106,15 +2105,15 @@
 			)
 		)
 		(pin "2"
-			(uuid "891af65e-d1c3-4ad4-a6b5-f4058bf03f1c")
+			(uuid "6c345962-c55c-4c5b-a734-f52069234397")
 		)
 		(pin "1"
-			(uuid "dcf881c4-b0c2-46d7-9537-d1ce3ea21233")
+			(uuid "48eaf9ae-5dd1-49ab-8628-b0da7474e3a3")
 		)
 		(instances
-			(project "EH_SmartSocket_3X"
+			(project "EH_SmartSwitch_3X"
 				(path "/f9d67cc4-17b1-4d90-af8c-44d151defeef/54d47146-d9b3-4fdc-9730-1c662031822e"
-					(reference "C22")
+					(reference "C24")
 					(unit 1)
 				)
 			)
@@ -2152,7 +2151,7 @@
 				)
 			)
 		)
-		(property "Footprint" ""
+		(property "Footprint" "Resistor_SMD:R_0603_1608Metric"
 			(at 69.088 115.57 90)
 			(hide yes)
 			(show_name no)
@@ -2192,7 +2191,7 @@
 			(uuid "ebe00cbc-4a4a-4aa5-9eb4-839d4ed5dc43")
 		)
 		(instances
-			(project "EH_SmartSocket_3X"
+			(project "EH_SmartSwitch_3X"
 				(path "/f9d67cc4-17b1-4d90-af8c-44d151defeef/54d47146-d9b3-4fdc-9730-1c662031822e"
 					(reference "R32")
 					(unit 1)
@@ -2231,7 +2230,7 @@
 				)
 			)
 		)
-		(property "Footprint" ""
+		(property "Footprint" "Resistor_SMD:R_0603_1608Metric"
 			(at 73.152 105.41 90)
 			(hide yes)
 			(show_name no)
@@ -2271,7 +2270,7 @@
 			(uuid "3d1ce80d-9e95-455f-a548-ecf382aaf412")
 		)
 		(instances
-			(project "EH_SmartSocket_3X"
+			(project "EH_SmartSwitch_3X"
 				(path "/f9d67cc4-17b1-4d90-af8c-44d151defeef/54d47146-d9b3-4fdc-9730-1c662031822e"
 					(reference "R31")
 					(unit 1)
@@ -2349,7 +2348,7 @@
 			(uuid "64542c53-cd11-4334-99b4-358bb31a1350")
 		)
 		(instances
-			(project "EH_SmartSocket_3X"
+			(project "EH_SmartSwitch_3X"
 				(path "/f9d67cc4-17b1-4d90-af8c-44d151defeef/54d47146-d9b3-4fdc-9730-1c662031822e"
 					(reference "#PWR056")
 					(unit 1)
@@ -2426,7 +2425,7 @@
 			(uuid "243417bc-5382-467e-bb1f-9e421c0465be")
 		)
 		(instances
-			(project "EH_SmartSocket_3X"
+			(project "EH_SmartSwitch_3X"
 				(path "/f9d67cc4-17b1-4d90-af8c-44d151defeef/54d47146-d9b3-4fdc-9730-1c662031822e"
 					(reference "#PWR062")
 					(unit 1)
@@ -2466,7 +2465,7 @@
 				)
 			)
 		)
-		(property "Footprint" ""
+		(property "Footprint" "Resistor_SMD:R_0603_1608Metric"
 			(at 69.088 105.41 90)
 			(hide yes)
 			(show_name no)
@@ -2506,7 +2505,7 @@
 			(uuid "04ede5e6-6925-4ffb-8b0e-a2be68a6b727")
 		)
 		(instances
-			(project "EH_SmartSocket_3X"
+			(project "EH_SmartSwitch_3X"
 				(path "/f9d67cc4-17b1-4d90-af8c-44d151defeef/54d47146-d9b3-4fdc-9730-1c662031822e"
 					(reference "R30")
 					(unit 1)
@@ -2584,7 +2583,7 @@
 			(uuid "d23e1daf-8073-4b1e-8440-36144211fa03")
 		)
 		(instances
-			(project "EH_SmartSocket_3X"
+			(project "EH_SmartSwitch_3X"
 				(path "/f9d67cc4-17b1-4d90-af8c-44d151defeef/54d47146-d9b3-4fdc-9730-1c662031822e"
 					(reference "#PWR055")
 					(unit 1)
@@ -2625,7 +2624,7 @@
 				(justify right)
 			)
 		)
-		(property "Footprint" ""
+		(property "Footprint" "Capacitor_SMD:C_0805_2012Metric"
 			(at 73.66 65.0748 0)
 			(hide yes)
 			(show_name no)
@@ -2665,7 +2664,7 @@
 			(uuid "cc9a33a8-7bdd-4b47-9866-a8bd70b5dc84")
 		)
 		(instances
-			(project "EH_SmartSocket_3X"
+			(project "EH_SmartSwitch_3X"
 				(path "/f9d67cc4-17b1-4d90-af8c-44d151defeef/54d47146-d9b3-4fdc-9730-1c662031822e"
 					(reference "C20")
 					(unit 1)
@@ -2675,8 +2674,7 @@
 	)
 	(symbol
 		(lib_id "Device:C")
-		(at 87.63 78.74 0)
-		(mirror y)
+		(at 87.63 78.74 180)
 		(unit 1)
 		(body_style 1)
 		(exclude_from_sim no)
@@ -2684,9 +2682,9 @@
 		(on_board yes)
 		(in_pos_files yes)
 		(dnp no)
-		(uuid "b2f264dd-1b5c-488c-8b15-dd5b4cc27bfd")
-		(property "Reference" "C21"
-			(at 83.82 77.4699 0)
+		(uuid "bad2f70d-ea4c-4991-bdb0-8a7736082668")
+		(property "Reference" "C25"
+			(at 83.82 80.0101 0)
 			(show_name no)
 			(do_not_autoplace no)
 			(effects
@@ -2697,7 +2695,7 @@
 			)
 		)
 		(property "Value" "68nF"
-			(at 83.82 80.0099 0)
+			(at 83.82 77.4701 0)
 			(show_name no)
 			(do_not_autoplace no)
 			(effects
@@ -2707,8 +2705,8 @@
 				(justify left)
 			)
 		)
-		(property "Footprint" ""
-			(at 86.6648 82.55 0)
+		(property "Footprint" "Capacitor_SMD:C_0603_1608Metric"
+			(at 86.6648 74.93 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -2741,15 +2739,15 @@
 			)
 		)
 		(pin "2"
-			(uuid "7fec1045-3e02-4c90-b3be-fd7ce0e3e482")
+			(uuid "926f2f1a-97ac-43c3-9f8d-4d0f3610a29c")
 		)
 		(pin "1"
-			(uuid "f74001cc-2662-4610-a324-f4bd8320f312")
+			(uuid "19c5541e-7ea7-4a09-b99d-95aab27b895d")
 		)
 		(instances
-			(project "EH_SmartSocket_3X"
+			(project "EH_SmartSwitch_3X"
 				(path "/f9d67cc4-17b1-4d90-af8c-44d151defeef/54d47146-d9b3-4fdc-9730-1c662031822e"
-					(reference "C21")
+					(reference "C25")
 					(unit 1)
 				)
 			)
@@ -2789,7 +2787,7 @@
 				(justify left)
 			)
 		)
-		(property "Footprint" ""
+		(property "Footprint" "Resistor_SMD:R_0603_1608Metric"
 			(at 82.042 105.41 90)
 			(hide yes)
 			(show_name no)
@@ -2829,7 +2827,7 @@
 			(uuid "feb1741c-9fbb-4de4-8030-4df05747584b")
 		)
 		(instances
-			(project "EH_SmartSocket_3X"
+			(project "EH_SmartSwitch_3X"
 				(path "/f9d67cc4-17b1-4d90-af8c-44d151defeef/54d47146-d9b3-4fdc-9730-1c662031822e"
 					(reference "R20")
 					(unit 1)
@@ -2869,7 +2867,7 @@
 				)
 			)
 		)
-		(property "Footprint" ""
+		(property "Footprint" "Resistor_SMD:R_0603_1608Metric"
 			(at 82.042 115.57 90)
 			(hide yes)
 			(show_name no)
@@ -2909,7 +2907,7 @@
 			(uuid "7e852447-4ad0-4ac8-aafb-74b11a10945c")
 		)
 		(instances
-			(project "EH_SmartSocket_3X"
+			(project "EH_SmartSwitch_3X"
 				(path "/f9d67cc4-17b1-4d90-af8c-44d151defeef/54d47146-d9b3-4fdc-9730-1c662031822e"
 					(reference "R38")
 					(unit 1)
@@ -2986,7 +2984,7 @@
 			(uuid "ec2e4310-7192-42be-b39a-2217772c0d96")
 		)
 		(instances
-			(project "EH_SmartSocket_3X"
+			(project "EH_SmartSwitch_3X"
 				(path "/f9d67cc4-17b1-4d90-af8c-44d151defeef/54d47146-d9b3-4fdc-9730-1c662031822e"
 					(reference "#PWR061")
 					(unit 1)
@@ -3028,7 +3026,7 @@
 				(justify left)
 			)
 		)
-		(property "Footprint" ""
+		(property "Footprint" "Capacitor_SMD:C_0603_1608Metric"
 			(at 96.2152 104.14 0)
 			(hide yes)
 			(show_name no)
@@ -3068,7 +3066,7 @@
 			(uuid "9a575ab4-e511-4eb4-a5c2-aeff0f6c6650")
 		)
 		(instances
-			(project "EH_SmartSocket_3X"
+			(project "EH_SmartSwitch_3X"
 				(path "/f9d67cc4-17b1-4d90-af8c-44d151defeef/54d47146-d9b3-4fdc-9730-1c662031822e"
 					(reference "C23")
 					(unit 1)
@@ -3145,7 +3143,7 @@
 			(uuid "06ac5cfe-713e-4821-bec8-44f3a91d5566")
 		)
 		(instances
-			(project "EH_SmartSocket_3X"
+			(project "EH_SmartSwitch_3X"
 				(path "/f9d67cc4-17b1-4d90-af8c-44d151defeef/54d47146-d9b3-4fdc-9730-1c662031822e"
 					(reference "#PWR059")
 					(unit 1)
@@ -3187,7 +3185,7 @@
 				(justify left)
 			)
 		)
-		(property "Footprint" ""
+		(property "Footprint" "Resistor_SMD:R_0603_1608Metric"
 			(at 146.812 72.39 90)
 			(hide yes)
 			(show_name no)
@@ -3227,7 +3225,7 @@
 			(uuid "911ed5ea-5cb3-4099-8ae3-bc46353ea23c")
 		)
 		(instances
-			(project "EH_SmartSocket_3X"
+			(project "EH_SmartSwitch_3X"
 				(path "/f9d67cc4-17b1-4d90-af8c-44d151defeef/54d47146-d9b3-4fdc-9730-1c662031822e"
 					(reference "R21")
 					(unit 1)
@@ -3269,7 +3267,7 @@
 				(justify left)
 			)
 		)
-		(property "Footprint" ""
+		(property "Footprint" "Resistor_SMD:R_0603_1608Metric"
 			(at 146.812 88.9 90)
 			(hide yes)
 			(show_name no)
@@ -3309,7 +3307,7 @@
 			(uuid "e7f037a1-aba2-4fac-b200-6c39ac75324a")
 		)
 		(instances
-			(project "EH_SmartSocket_3X"
+			(project "EH_SmartSwitch_3X"
 				(path "/f9d67cc4-17b1-4d90-af8c-44d151defeef/54d47146-d9b3-4fdc-9730-1c662031822e"
 					(reference "R22")
 					(unit 1)

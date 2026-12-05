@@ -2286,7 +2286,7 @@
 				(justify left)
 			)
 		)
-		(property "Footprint" ""
+		(property "Footprint" "Resistor_SMD:R_0603_1608Metric"
 			(at 111.252 123.19 90)
 			(hide yes)
 			(show_name no)
@@ -2326,7 +2326,7 @@
 			(uuid "cf04a108-6aa8-43e4-b6be-44ac166832e4")
 		)
 		(instances
-			(project "EH_SmartSocket_3X"
+			(project "EH_SmartSwitch_3X"
 				(path "/f9d67cc4-17b1-4d90-af8c-44d151defeef/1f38f15f-4a27-4a08-b9eb-269da6ea2fcd"
 					(reference "R14")
 					(unit 1)
@@ -2374,7 +2374,7 @@
 				)
 			)
 		)
-		(property "Footprint" ""
+		(property "Footprint" "Diode_SMD:D_1206_3216Metric"
 			(at 105.41 96.52 0)
 			(hide yes)
 			(show_name no)
@@ -2414,7 +2414,7 @@
 			(uuid "a3570ce3-1743-4ceb-bfed-a42826429729")
 		)
 		(instances
-			(project "EH_SmartSocket_3X"
+			(project "EH_SmartSwitch_3X"
 				(path "/f9d67cc4-17b1-4d90-af8c-44d151defeef/1f38f15f-4a27-4a08-b9eb-269da6ea2fcd"
 					(reference "D7")
 					(unit 1)
@@ -2504,7 +2504,7 @@
 			(uuid "a845be22-c2d4-4caa-bebe-324cde36f0ce")
 		)
 		(instances
-			(project "EH_SmartSocket_3X"
+			(project "EH_SmartSwitch_3X"
 				(path "/f9d67cc4-17b1-4d90-af8c-44d151defeef/1f38f15f-4a27-4a08-b9eb-269da6ea2fcd"
 					(reference "C_SNUB3")
 					(unit 1)
@@ -2594,7 +2594,7 @@
 			(uuid "5c127ef1-1c90-45cf-a875-fe2369ee14e0")
 		)
 		(instances
-			(project "EH_SmartSocket_3X"
+			(project "EH_SmartSwitch_3X"
 				(path "/f9d67cc4-17b1-4d90-af8c-44d151defeef/1f38f15f-4a27-4a08-b9eb-269da6ea2fcd"
 					(reference "R11")
 					(unit 1)
@@ -2680,7 +2680,7 @@
 			(uuid "f99dd4a3-e084-4707-856b-06a5ff0648f9")
 		)
 		(instances
-			(project "EH_SmartSocket_3X"
+			(project "EH_SmartSwitch_3X"
 				(path "/f9d67cc4-17b1-4d90-af8c-44d151defeef/1f38f15f-4a27-4a08-b9eb-269da6ea2fcd"
 					(reference "#PWR031")
 					(unit 1)
@@ -2728,7 +2728,7 @@
 				)
 			)
 		)
-		(property "Footprint" ""
+		(property "Footprint" "Package_TO_SOT_THT:TO-92_Wide"
 			(at 62.23 77.47 0)
 			(hide yes)
 			(show_name no)
@@ -2771,7 +2771,7 @@
 			(uuid "5940a000-3247-43e4-bdb4-6dca3dc3fe80")
 		)
 		(instances
-			(project "EH_SmartSocket_3X"
+			(project "EH_SmartSwitch_3X"
 				(path "/f9d67cc4-17b1-4d90-af8c-44d151defeef/1f38f15f-4a27-4a08-b9eb-269da6ea2fcd"
 					(reference "Q3")
 					(unit 1)
@@ -2857,7 +2857,7 @@
 			(uuid "e5813a48-5d05-4e71-a8f6-7c9f7bd3c7e5")
 		)
 		(instances
-			(project "EH_SmartSocket_3X"
+			(project "EH_SmartSwitch_3X"
 				(path "/f9d67cc4-17b1-4d90-af8c-44d151defeef/1f38f15f-4a27-4a08-b9eb-269da6ea2fcd"
 					(reference "#PWR026")
 					(unit 1)
@@ -2947,7 +2947,7 @@
 			(uuid "9ed03cb2-3340-4e45-8619-973aff7b168f")
 		)
 		(instances
-			(project "EH_SmartSocket_3X"
+			(project "EH_SmartSwitch_3X"
 				(path "/f9d67cc4-17b1-4d90-af8c-44d151defeef/1f38f15f-4a27-4a08-b9eb-269da6ea2fcd"
 					(reference "R_SNUB3")
 					(unit 1)
@@ -3046,7 +3046,7 @@
 			(uuid "13c64cfd-c94b-40c3-92be-3e28a65abf09")
 		)
 		(instances
-			(project "EH_SmartSocket_3X"
+			(project "EH_SmartSwitch_3X"
 				(path "/f9d67cc4-17b1-4d90-af8c-44d151defeef/1f38f15f-4a27-4a08-b9eb-269da6ea2fcd"
 					(reference "D13")
 					(unit 1)
@@ -3173,7 +3173,7 @@
 			(uuid "3cf6bcba-2ee0-47d5-b0d3-ee9aae226edb")
 		)
 		(instances
-			(project "EH_SmartSocket_3X"
+			(project "EH_SmartSwitch_3X"
 				(path "/f9d67cc4-17b1-4d90-af8c-44d151defeef/1f38f15f-4a27-4a08-b9eb-269da6ea2fcd"
 					(reference "K6")
 					(unit 1)
@@ -3259,7 +3259,7 @@
 			(uuid "e8e56efa-7173-4b81-ab79-223aff0bd34c")
 		)
 		(instances
-			(project "EH_SmartSocket_3X"
+			(project "EH_SmartSwitch_3X"
 				(path "/f9d67cc4-17b1-4d90-af8c-44d151defeef/1f38f15f-4a27-4a08-b9eb-269da6ea2fcd"
 					(reference "#PWR029")
 					(unit 1)
@@ -3309,7 +3309,7 @@
 				(justify left)
 			)
 		)
-		(property "Footprint" ""
+		(property "Footprint" "Capacitor_SMD:C_0603_1608Metric"
 			(at 103.1748 125.73 0)
 			(hide yes)
 			(show_name no)
@@ -3349,7 +3349,7 @@
 			(uuid "aeb91000-c5b3-427b-963f-92d5f3bfe0ec")
 		)
 		(instances
-			(project "EH_SmartSocket_3X"
+			(project "EH_SmartSwitch_3X"
 				(path "/f9d67cc4-17b1-4d90-af8c-44d151defeef/1f38f15f-4a27-4a08-b9eb-269da6ea2fcd"
 					(reference "C7")
 					(unit 1)
@@ -3399,7 +3399,7 @@
 				(justify left)
 			)
 		)
-		(property "Footprint" ""
+		(property "Footprint" "Resistor_SMD:R_0603_1608Metric"
 			(at 111.252 105.41 90)
 			(hide yes)
 			(show_name no)
@@ -3439,7 +3439,7 @@
 			(uuid "79172e64-017d-4404-8bea-e4995676a054")
 		)
 		(instances
-			(project "EH_SmartSocket_3X"
+			(project "EH_SmartSwitch_3X"
 				(path "/f9d67cc4-17b1-4d90-af8c-44d151defeef/1f38f15f-4a27-4a08-b9eb-269da6ea2fcd"
 					(reference "R13")
 					(unit 1)
@@ -3525,7 +3525,7 @@
 			(uuid "43fcaa13-6b02-4d0c-8fab-196c8820c1a4")
 		)
 		(instances
-			(project "EH_SmartSocket_3X"
+			(project "EH_SmartSwitch_3X"
 				(path "/f9d67cc4-17b1-4d90-af8c-44d151defeef/1f38f15f-4a27-4a08-b9eb-269da6ea2fcd"
 					(reference "#PWR027")
 					(unit 1)
@@ -3573,7 +3573,7 @@
 				)
 			)
 		)
-		(property "Footprint" ""
+		(property "Footprint" "Diode_SMD:D_PowerDI-123"
 			(at 60.96 105.41 0)
 			(hide yes)
 			(show_name no)
@@ -3613,7 +3613,7 @@
 			(uuid "9b736d68-afe4-4b92-85be-d3eccf62ed93")
 		)
 		(instances
-			(project "EH_SmartSocket_3X"
+			(project "EH_SmartSwitch_3X"
 				(path "/f9d67cc4-17b1-4d90-af8c-44d151defeef/1f38f15f-4a27-4a08-b9eb-269da6ea2fcd"
 					(reference "D6")
 					(unit 1)
@@ -3701,7 +3701,7 @@
 			(uuid "199f9e9e-ed18-44f6-a381-350b72f6eeab")
 		)
 		(instances
-			(project "EH_SmartSocket_3X"
+			(project "EH_SmartSwitch_3X"
 				(path "/f9d67cc4-17b1-4d90-af8c-44d151defeef/1f38f15f-4a27-4a08-b9eb-269da6ea2fcd"
 					(reference "R27")
 					(unit 1)
@@ -3787,7 +3787,7 @@
 			(uuid "a4e2f01f-b920-46dc-b959-686392cadaf3")
 		)
 		(instances
-			(project "EH_SmartSocket_3X"
+			(project "EH_SmartSwitch_3X"
 				(path "/f9d67cc4-17b1-4d90-af8c-44d151defeef/1f38f15f-4a27-4a08-b9eb-269da6ea2fcd"
 					(reference "#PWR030")
 					(unit 1)
@@ -3873,7 +3873,7 @@
 			(uuid "00eee1e0-187f-4ac8-b9b4-f1d9d4d3214c")
 		)
 		(instances
-			(project "EH_SmartSocket_3X"
+			(project "EH_SmartSwitch_3X"
 				(path "/f9d67cc4-17b1-4d90-af8c-44d151defeef/1f38f15f-4a27-4a08-b9eb-269da6ea2fcd"
 					(reference "#PWR028")
 					(unit 1)
@@ -3963,7 +3963,7 @@
 			(uuid "321a9f34-f798-43ae-91d2-05223dc4abb4")
 		)
 		(instances
-			(project "EH_SmartSocket_3X"
+			(project "EH_SmartSwitch_3X"
 				(path "/f9d67cc4-17b1-4d90-af8c-44d151defeef/1f38f15f-4a27-4a08-b9eb-269da6ea2fcd"
 					(reference "R12")
 					(unit 1)

@@ -29,15 +29,30 @@ class FactoryProvisioner:
         os.makedirs(self.output_dir, exist_ok=True)
         self.audit_log_path = os.path.join(self.output_dir, "manufacturing_audit.json")
 
+    @staticmethod
+    def _resolve_variant_code(product_variant_id: str) -> str:
+        vid = (product_variant_id or "").lower()
+        prefix = "SK" if "socket" in vid else (
+            "FN" if "fan" in vid else (
+                "LT" if "light" in vid else (
+                    "SN" if "sensor" in vid else "SW"
+                )
+            )
+        )
+        gang = "3X"
+        for g in ("1x", "2x", "3x", "4x"):
+            if g in vid:
+                gang = g.upper()
+                break
+        if "cct" in vid:
+            gang = "CCT"
+        elif "v1" in vid and prefix == "SN":
+            gang = "V1"
+        return f"{prefix}{gang}"
+
     def generate_serial_number(self, product_variant_id: str, seq_num: int) -> str:
-        # e.g. eh-smart-switch-3x -> EH-SW3X-2026W35-00101
-        variant_code = "SW3X"
-        if "1x" in product_variant_id:
-            variant_code = "SW1X"
-        elif "2x" in product_variant_id:
-            variant_code = "SW2X"
-        elif "4x" in product_variant_id:
-            variant_code = "SW4X"
+        # e.g. eh-smart-switch-3x -> EH-SW3X-2026W35-00101, eh-smart-socket-2x -> EH-SK2X-...
+        variant_code = self._resolve_variant_code(product_variant_id)
 
         now = datetime.now(timezone.utc)
         year = now.year
@@ -92,13 +107,7 @@ class FactoryProvisioner:
 
     def _next_available_sequence(self, product_variant_id: str, requested: int) -> int:
         """Return the first unused sequence for this variant/year/week."""
-        variant_code = "SW3X"
-        if "1x" in product_variant_id:
-            variant_code = "SW1X"
-        elif "2x" in product_variant_id:
-            variant_code = "SW2X"
-        elif "4x" in product_variant_id:
-            variant_code = "SW4X"
+        variant_code = self._resolve_variant_code(product_variant_id)
         now = datetime.now(timezone.utc)
         prefix = f"EH-{variant_code}-{now.year}W{now.isocalendar()[1]:02d}-"
         used = set()

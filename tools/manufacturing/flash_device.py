@@ -419,11 +419,64 @@ class FactoryNVSManager:
         return prov_res
 
     @classmethod
-    def create_nvs_binary_from_csv(cls, nvs_csv_text: str, output_bin_path: str, partition_size: int = 0x4000) -> bool:
+    def _find_idf_python(cls) -> str:
+        candidates = []
+        venv_path = os.environ.get("IDF_PYTHON_ENV_PATH")
+        if venv_path:
+            candidates.append(os.path.join(venv_path, "Scripts", "python.exe"))
+            candidates.append(os.path.join(venv_path, "bin", "python"))
+        candidates.append(r"C:\Users\pavan\.espressif\python_env\idf5.4_py3.14_env\Scripts\python.exe")
+        for cand in candidates:
+            if os.path.exists(cand):
+                return cand
+        return sys.executable
+
+    @classmethod
+    def _find_nvs_partition_gen(cls) -> Optional[str]:
+        import shutil
+        candidates = []
+        idf_path = os.environ.get("IDF_PATH")
+        if idf_path:
+            candidates.append(
+                os.path.join(idf_path, "components", "nvs_flash", "nvs_partition_generator", "nvs_partition_gen.py")
+            )
+        candidates.append(
+            r"C:\esp\v5.4.1\esp-idf\components\nvs_flash\nvs_partition_generator\nvs_partition_gen.py"
+        )
+        for cand in candidates:
+            if os.path.exists(cand):
+                return cand
+        return shutil.which("nvs_partition_gen.py")
+
+    @classmethod
+    def create_nvs_binary_from_csv(cls, nvs_csv_text: str, output_bin_path: str,
+                                   partition_size: int = 0x4000, require_binary: bool = False) -> bool:
+        import subprocess
+        import tempfile
         try:
-            os.makedirs(os.path.dirname(os.path.abspath(output_bin_path)), exist_ok=True)
+            abs_out = os.path.abspath(output_bin_path)
+            os.makedirs(os.path.dirname(abs_out), exist_ok=True)
+            nvs_gen_script = cls._find_nvs_partition_gen()
+            if nvs_gen_script:
+                with tempfile.NamedTemporaryFile("w", suffix=".csv", delete=False, encoding="utf-8", newline="\n") as tf:
+                    tf.write(nvs_csv_text)
+                    csv_path = tf.name
+                try:
+                    py_exe = cls._find_idf_python()
+                    cmd = [py_exe, nvs_gen_script, "generate", csv_path, abs_out, hex(partition_size)]
+                    subprocess.check_call(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+                    if os.path.exists(abs_out) and os.path.getsize(abs_out) == partition_size:
+                        return True
+                finally:
+                    if os.path.exists(csv_path):
+                        os.remove(csv_path)
+
+            if require_binary:
+                sys.stderr.write("[ERROR] ESP-IDF nvs_partition_gen.py not found; binary NVS required.\n")
+                return False
+
             payload = nvs_csv_text.encode("utf-8")
-            with open(output_bin_path, "wb") as f:
+            with open(abs_out, "wb") as f:
                 f.write(payload)
                 pad_len = partition_size - len(payload)
                 if pad_len > 0:
