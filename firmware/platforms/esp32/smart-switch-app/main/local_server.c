@@ -567,8 +567,6 @@ static void udp_discovery_task(void *pvParameters) {
             rps->initialized = true;
 
             if (is_state_evt) {
-              lan_security_init();
-  peer_rules_load_from_nvs();
               for (size_t r_idx = 0; r_idx < EH_MAX_PEER_RULES; r_idx++) {
                 eh_peer_rule_t *r = &s_peer_rules[r_idx];
                 if (!r->valid || !r->enabled)
@@ -962,6 +960,9 @@ static esp_err_t ping_get_handler(httpd_req_t *req) {
 static esp_err_t state_get_handler(httpd_req_t *req) {
   set_cors_headers(req);
   httpd_resp_set_type(req, "application/json");
+  if (!enforce_lan_auth(req, "GET", NULL, 0)) {
+    return ESP_OK;
+  }
 
   const factory_identity_v2_t *id = factory_identity_v2_get();
   const char *dev_id = id ? id->device_id : "unknown";
@@ -1213,6 +1214,9 @@ static esp_err_t reset_post_handler(httpd_req_t *req) {
 static esp_err_t routines_get_handler(httpd_req_t *req) {
   set_cors_headers(req);
   httpd_resp_set_type(req, "application/json");
+  if (!enforce_lan_auth(req, "GET", NULL, 0)) {
+    return ESP_OK;
+  }
 
   inspect_and_inject_client_time(req, NULL);
 
@@ -1231,12 +1235,12 @@ static esp_err_t routines_get_handler(httpd_req_t *req) {
 static esp_err_t routines_post_handler(httpd_req_t *req) {
   set_cors_headers(req);
   httpd_resp_set_type(req, "application/json");
-  if (!enforce_lan_auth(req, "POST", NULL, 0)) {
-    return ESP_OK;
-  }
 
   int total_len = req->content_len;
   if (total_len <= 0 || total_len > 512) {
+    if (!enforce_lan_auth(req, "POST", NULL, 0)) {
+      return ESP_OK;
+    }
     httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Invalid content length");
     return ESP_FAIL;
   }
@@ -1410,26 +1414,30 @@ static esp_err_t routines_delete_handler(httpd_req_t *req) {
 static esp_err_t routines_stop_post_handler(httpd_req_t *req) {
   set_cors_headers(req);
   httpd_resp_set_type(req, "application/json");
-  if (!enforce_lan_auth(req, "POST", NULL, 0)) {
-    return ESP_OK;
-  }
 
   uint8_t channel = 0; // 0 = all channels by default
+  char buf[129] = {0};
+  int body_len = 0;
   if (req->content_len > 0 && req->content_len <= 128) {
-    char buf[129];
     int ret = httpd_req_recv(req, buf, req->content_len);
     if (ret > 0) {
       buf[ret] = '\0';
-      cJSON *root = cJSON_Parse(buf);
-      if (root) {
-        cJSON *ch_item = cJSON_GetObjectItem(root, "channel");
-        if (!ch_item)
-          ch_item = cJSON_GetObjectItem(root, "channelIndex");
-        if (ch_item && cJSON_IsNumber(ch_item)) {
-          channel = (uint8_t)ch_item->valueint;
-        }
-        cJSON_Delete(root);
+      body_len = ret;
+    }
+  }
+  if (!enforce_lan_auth(req, "POST", body_len > 0 ? buf : NULL, (size_t)body_len)) {
+    return ESP_OK;
+  }
+  if (body_len > 0) {
+    cJSON *root = cJSON_Parse(buf);
+    if (root) {
+      cJSON *ch_item = cJSON_GetObjectItem(root, "channel");
+      if (!ch_item)
+        ch_item = cJSON_GetObjectItem(root, "channelIndex");
+      if (ch_item && cJSON_IsNumber(ch_item)) {
+        channel = (uint8_t)ch_item->valueint;
       }
+      cJSON_Delete(root);
     }
   }
 
@@ -1452,6 +1460,9 @@ static esp_err_t routines_stop_post_handler(httpd_req_t *req) {
 static esp_err_t settings_get_handler(httpd_req_t *req) {
   set_cors_headers(req);
   httpd_resp_set_type(req, "application/json");
+  if (!enforce_lan_auth(req, "GET", NULL, 0)) {
+    return ESP_OK;
+  }
 
   cJSON *root = cJSON_CreateObject();
   cJSON_AddStringToObject(root, "status", "ok");
@@ -1471,17 +1482,20 @@ static esp_err_t settings_get_handler(httpd_req_t *req) {
 static esp_err_t settings_power_on_handler(httpd_req_t *req) {
   set_cors_headers(req);
   httpd_resp_set_type(req, "application/json");
-  if (!enforce_lan_auth(req, "POST", NULL, 0)) {
-    return ESP_OK;
-  }
 
   char buf[128];
   int ret = httpd_req_recv(req, buf, sizeof(buf) - 1);
   if (ret <= 0) {
+    if (!enforce_lan_auth(req, "POST", NULL, 0)) {
+      return ESP_OK;
+    }
     httpd_resp_send_500(req);
     return ESP_FAIL;
   }
   buf[ret] = '\0';
+  if (!enforce_lan_auth(req, "POST", buf, (size_t)ret)) {
+    return ESP_OK;
+  }
 
   cJSON *root = cJSON_Parse(buf);
   if (!root) {
@@ -1516,17 +1530,20 @@ static esp_err_t settings_power_on_handler(httpd_req_t *req) {
 static esp_err_t settings_child_lock_handler(httpd_req_t *req) {
   set_cors_headers(req);
   httpd_resp_set_type(req, "application/json");
-  if (!enforce_lan_auth(req, "POST", NULL, 0)) {
-    return ESP_OK;
-  }
 
   char buf[128];
   int ret = httpd_req_recv(req, buf, sizeof(buf) - 1);
   if (ret <= 0) {
+    if (!enforce_lan_auth(req, "POST", NULL, 0)) {
+      return ESP_OK;
+    }
     httpd_resp_send_500(req);
     return ESP_FAIL;
   }
   buf[ret] = '\0';
+  if (!enforce_lan_auth(req, "POST", buf, (size_t)ret)) {
+    return ESP_OK;
+  }
 
   cJSON *root = cJSON_Parse(buf);
   if (!root) {
@@ -1694,6 +1711,9 @@ static esp_err_t ota_start_post_handler(httpd_req_t *req) {
 static esp_err_t ota_status_get_handler(httpd_req_t *req) {
   set_cors_headers(req);
   httpd_resp_set_type(req, "application/json");
+  if (!enforce_lan_auth(req, "GET", NULL, 0)) {
+    return ESP_OK;
+  }
 
   eh_ota_state_t st = ota_manager_get_state();
   const char *state_str = "IDLE";
@@ -1723,8 +1743,9 @@ static esp_err_t ota_status_get_handler(httpd_req_t *req) {
 static esp_err_t peer_rules_get_handler(httpd_req_t *req) {
   set_cors_headers(req);
   httpd_resp_set_type(req, "application/json");
-  lan_security_init();
-  peer_rules_load_from_nvs();
+  if (!enforce_lan_auth(req, "GET", NULL, 0)) {
+    return ESP_OK;
+  }
 
   cJSON *resp = cJSON_CreateObject();
   cJSON *arr = cJSON_CreateArray();
@@ -1762,12 +1783,12 @@ static esp_err_t peer_rules_get_handler(httpd_req_t *req) {
 static esp_err_t peer_rules_post_handler(httpd_req_t *req) {
   set_cors_headers(req);
   httpd_resp_set_type(req, "application/json");
-  if (!enforce_lan_auth(req, "POST", NULL, 0)) {
-    return ESP_OK;
-  }
 
   int total_len = req->content_len;
   if (total_len <= 0 || total_len > 768) {
+    if (!enforce_lan_auth(req, "POST", NULL, 0)) {
+      return ESP_OK;
+    }
     httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Invalid peer rule payload size");
     return ESP_FAIL;
   }

@@ -12,6 +12,9 @@
 #include "esp_app_format.h"
 #include "esp_https_ota.h"
 #include "esp_http_client.h"
+#if defined(CONFIG_MBEDTLS_CERTIFICATE_BUNDLE) && CONFIG_MBEDTLS_CERTIFICATE_BUNDLE
+#include "esp_crt_bundle.h"
+#endif
 #include "esp_system.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -92,7 +95,23 @@ bool ota_validate_manifest(const eh_ota_manifest_t* manifest, const char* curren
         return false;
     }
 
-    // 4. SHA-256 hash format check (optional in local LAN, validated if provided)
+#ifdef CONFIG_EH_OTA_REQUIRE_SIGNATURE
+    // 4. Mandatory SHA-256 hash check
+    if (strlen(manifest->sha256) != 64) {
+        ESP_LOGE(TAG, "Missing or invalid SHA-256 length: %zu (64 hex chars required)", strlen(manifest->sha256));
+        snprintf(s_ota_last_error, sizeof(s_ota_last_error), "SHA-256 checksum required");
+        return false;
+    }
+
+    // 5. Mandatory Ed25519 signature check
+    if (strlen(manifest->ed25519_signature) != 128) {
+        ESP_LOGE(TAG, "Missing or invalid Ed25519 signature length: %zu (128 hex chars required)",
+                 strlen(manifest->ed25519_signature));
+        snprintf(s_ota_last_error, sizeof(s_ota_last_error), "Ed25519 signature required");
+        return false;
+    }
+#else
+    // 4. SHA-256 hash format check (validated if provided)
     if (manifest->sha256[0] != '\0' && strlen(manifest->sha256) != 64) {
         ESP_LOGE(TAG, "Invalid SHA-256 length: %zu", strlen(manifest->sha256));
         snprintf(s_ota_last_error, sizeof(s_ota_last_error), "Invalid SHA-256 format");
@@ -106,6 +125,7 @@ bool ota_validate_manifest(const eh_ota_manifest_t* manifest, const char* curren
         snprintf(s_ota_last_error, sizeof(s_ota_last_error), "Invalid Ed25519 signature");
         return false;
     }
+#endif
 
     // 6. Transport check (HTTPS mandatory in production; strictly RFC1918 / loopback HTTP permitted for LAN/Hub OTA)
     bool is_https = (strncmp(manifest->download_url, "https://", 8) == 0);
@@ -186,6 +206,9 @@ static bool run_http_streaming_ota(const eh_ota_manifest_t* manifest)
         .timeout_ms = 15000,
         .keep_alive_enable = true,
         .buffer_size = 4096,
+#if defined(CONFIG_MBEDTLS_CERTIFICATE_BUNDLE) && CONFIG_MBEDTLS_CERTIFICATE_BUNDLE
+        .crt_bundle_attach = (strncmp(manifest->download_url, "https://", 8) == 0) ? esp_crt_bundle_attach : NULL,
+#endif
     };
     esp_http_client_handle_t client = esp_http_client_init(&config);
     if (!client) {
@@ -355,28 +378,8 @@ bool ota_manager_start_update(const eh_ota_manifest_t* manifest)
              manifest->version, manifest->download_url, (unsigned int)manifest->binary_size_bytes);
 
 #ifdef ESP_PLATFORM
-    bool ok = false;
-    if (strncmp(manifest->download_url, "http://", 7) == 0) {
-        ok = run_http_streaming_ota(manifest);
-    } else {
-        esp_http_client_config_t http_config = {
-            .url = manifest->download_url,
-            .timeout_ms = 15000,
-            .keep_alive_enable = true,
-        };
-        esp_https_ota_config_t ota_config = {
-            .http_config = &http_config,
-        };
-        s_ota_state = EH_OTA_STATE_INSTALLING;
-        s_ota_progress_pct = 50;
-        esp_err_t ret = esp_https_ota(&ota_config);
-        if (ret == ESP_OK) {
-            s_ota_progress_pct = 100;
-            ok = true;
-        } else {
-            snprintf(s_ota_last_error, sizeof(s_ota_last_error), "HTTPS OTA failed: %s", esp_err_to_name(ret));
-        }
-    }
+    // Route both HTTP (RFC1918 LAN) and HTTPS through streaming OTA so SHA-256 + Ed25519 verification is always enforced
+    bool ok = run_http_streaming_ota(manifest);
 
     if (ok) {
         s_ota_state = EH_OTA_STATE_REBOOTING;

@@ -318,6 +318,7 @@ static void on_mqtt_command_received(const eh_mqtt_command_t *cmd,
     strncpy(manifest.download_url, cmd->ota_download_url, sizeof(manifest.download_url) - 1);
     strncpy(manifest.version, cmd->ota_version[0] ? cmd->ota_version : "1.1.0", sizeof(manifest.version) - 1);
     strncpy(manifest.sha256, cmd->ota_sha256, sizeof(manifest.sha256) - 1);
+    strncpy(manifest.ed25519_signature, cmd->ota_ed25519_signature, sizeof(manifest.ed25519_signature) - 1);
     manifest.binary_size_bytes = cmd->ota_binary_size_bytes;
 
     bool started = ota_manager_start_update_async(&manifest);
@@ -342,8 +343,13 @@ static void on_mqtt_connected(void *user_ctx) {
   (void)user_ctx;
   ESP_LOGI(TAG, "MQTT broker connected successfully over mTLS");
 
-  // Transition to ACTIVE state now that transport and broker are verified
-  eh_prov1_set_state(EH_PROV1_STATE_ACTIVE);
+  // Transition to ACTIVE state now that transport and broker are verified, consuming commissioning secret once
+  const factory_identity_v2_t *id = factory_identity_v2_get();
+  if (id && !id->commissioning_secret_consumed) {
+    eh_prov1_on_mtls_registration_success();
+  } else {
+    eh_prov1_set_state(EH_PROV1_STATE_ACTIVE);
+  }
   app_lifecycle_mark_commissioned();
   app_lifecycle_set_state(APP_STATE_ACTIVE);
 

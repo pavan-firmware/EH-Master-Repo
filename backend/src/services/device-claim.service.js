@@ -107,6 +107,15 @@ class DeviceClaimService {
     const existingAuth = await this.deviceRepo.getDeviceAuthorization(deviceId);
     if (!existingAuth) throw new Error(`Device ${deviceId} is not currently claimed by any home`);
 
+    if (actorUserId && existingAuth.claimed_by_user_id !== actorUserId && this.homeRepo && this.homeRepo.db) {
+      const memberships = await this.homeRepo.db.find('home_memberships', m => m.user_id === actorUserId && m.home_id === existingAuth.home_id);
+      if (!memberships || memberships.length === 0) {
+        const err = new Error(`Forbidden: User ${actorUserId} does not belong to home ${existingAuth.home_id}`);
+        err.statusCode = 403;
+        throw err;
+      }
+    }
+
     const res = await this.deviceService.removeDeviceFromHome({ deviceId, actorUserId });
 
     if (this.auditRepo) {

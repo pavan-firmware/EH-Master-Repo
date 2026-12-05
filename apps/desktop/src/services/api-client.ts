@@ -70,8 +70,14 @@ export class ApiClient {
       const requestId = typeof crypto !== 'undefined' && crypto.randomUUID ? `dt-${crypto.randomUUID().slice(0, 12)}` : `dt-${Date.now().toString(36)}`;
       const startTime = performance.now();
 
+      const storedToken =
+        typeof localStorage !== 'undefined' ? localStorage.getItem('eh_auth_token') : null;
+      const storedFactoryKey =
+        typeof localStorage !== 'undefined' ? localStorage.getItem('eh_factory_api_key') : null;
       const headers: Record<string, string> = {
         ...(options.body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+        ...(storedToken ? { Authorization: `Bearer ${storedToken}` } : {}),
+        ...(storedFactoryKey ? { 'X-Factory-Key': storedFactoryKey } : {}),
         'x-request-id': requestId,
         ...(options.headers as Record<string, string>),
       };

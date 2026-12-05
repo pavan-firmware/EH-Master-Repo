@@ -403,13 +403,20 @@ class ConnectivityService {
         ? 'transport.disconnected'
         : 'transport.changed';
 
-      this.eventBus.emit(eventName, {
-        deviceId,
-        homeId,
-        transportType,
-        connectionState,
-        timestamp: now
-      });
+      if (typeof this.eventBus.publish === 'function') {
+        this.eventBus.publish({
+          type: eventName,
+          homeId,
+          deviceId,
+          payload: {
+            deviceId,
+            homeId,
+            transportType,
+            connectionState,
+            timestamp: now
+          }
+        });
+      }
     }
 
     return stateRecord;
@@ -441,14 +448,19 @@ class ConnectivityService {
       });
     }
 
-    if (this.eventBus) {
-      this.eventBus.emit('transport.health_changed', {
-        deviceId,
+    if (this.eventBus && typeof this.eventBus.publish === 'function') {
+      this.eventBus.publish({
+        type: 'transport.health_changed',
         homeId,
-        transportType,
-        availability: merged.availability,
-        latencyMs: merged.latency_ms,
-        errorRate: merged.error_rate
+        deviceId,
+        payload: {
+          deviceId,
+          homeId,
+          transportType,
+          availability: merged.availability,
+          latencyMs: merged.latency_ms,
+          errorRate: merged.error_rate
+        }
       });
     }
 
@@ -500,13 +512,18 @@ class ConnectivityService {
 
     await this.updateConnectionState(deviceId, homeId, transportType, 'COMMISSIONING');
 
-    if (this.eventBus) {
-      this.eventBus.emit('commissioning.started', {
-        sessionId,
-        deviceId,
+    if (this.eventBus && typeof this.eventBus.publish === 'function') {
+      this.eventBus.publish({
+        type: 'commissioning.started',
         homeId,
-        transportType,
-        stage: 'STARTED'
+        deviceId,
+        payload: {
+          sessionId,
+          deviceId,
+          homeId,
+          transportType,
+          stage: 'STARTED'
+        }
       });
     }
 
@@ -539,20 +556,25 @@ class ConnectivityService {
       ? await this.commissioningRepo.update(sessionId, updates)
       : { ...session, ...updates };
 
-    if (this.eventBus) {
+    if (this.eventBus && typeof this.eventBus.publish === 'function') {
       const eventName = stage === 'COMPLETED'
         ? 'commissioning.completed'
         : stage === 'FAILED' || stage === 'CANCELLED'
         ? 'commissioning.failed'
         : 'commissioning.updated';
 
-      this.eventBus.emit(eventName, {
-        sessionId,
-        deviceId: session.device_id,
+      this.eventBus.publish({
+        type: eventName,
         homeId: session.home_id,
-        transportType: session.transport_type,
-        stage,
-        errorDetails
+        deviceId: session.device_id,
+        payload: {
+          sessionId,
+          deviceId: session.device_id,
+          homeId: session.home_id,
+          transportType: session.transport_type,
+          stage,
+          errorDetails
+        }
       });
     }
 

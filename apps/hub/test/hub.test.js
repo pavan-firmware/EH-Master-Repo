@@ -104,9 +104,13 @@ async function runTests() {
   assert.strictEqual(takeoverRes.statusCode, 401);
   const unauthStatsRes = await request('GET', '/api/v1/hub/storage/stats', null, { skipAuth: true });
   assert.strictEqual(unauthStatsRes.statusCode, 401);
+  const unauthDevRes = await request('GET', '/api/v1/hub/devices', null, { skipAuth: true });
+  assert.strictEqual(unauthDevRes.statusCode, 401);
+  const protManifestDel = await request('DELETE', '/api/v1/ota/manifest/releases.json');
+  assert.strictEqual(protManifestDel.statusCode, 400);
   const travGet = await request('GET', '/api/v1/ota/firmware/..%2Fhub-pin.txt', null, { skipAuth: true });
   assert(travGet.statusCode === 400 || travGet.statusCode === 404, `Path traversal must fail, got ${travGet.statusCode}`);
-  console.log('  ✓ Hub LAN Bearer auth, re-link protection & path traversal blocking verified');
+  console.log('  ✓ Hub LAN Bearer auth, GET guard, re-link protection & path traversal blocking verified');
 
   console.log('[Test 3] Testing GET /api/v1/hub/devices...');
   const devRes = await request('GET', '/api/v1/hub/devices');
@@ -582,6 +586,20 @@ async function runTests() {
   await mockHaBridge.handleCommandMessage(parsed[0].topic, parsed[0].payload);
   assert.deepStrictEqual(haCmdCalled, { deviceId: 'dev_ha_1', channel: 2, power: true });
   console.log('  ✓ Bidirectional Home Assistant MQTT command & MQTTS verified');
+
+  console.log('[Test 32b] Testing PIN verify brute-force lockout (429 after 5 failed attempts)...');
+  let saw429 = false;
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const badPinRes = await request('POST', '/api/v1/hub/auth/verify', { pin: '000000' }, { skipAuth: true });
+    if (badPinRes.statusCode === 429) {
+      saw429 = true;
+      break;
+    }
+    assert.strictEqual(badPinRes.statusCode, 401);
+  }
+  const lockedPinRes = await request('POST', '/api/v1/hub/auth/verify', { pin: '842109' }, { skipAuth: true });
+  assert.strictEqual(lockedPinRes.statusCode, 429);
+  console.log('  ✓ PIN verify brute-force lockout enforced (429, pre-locked=' + saw429 + ')');
 
   console.log('[Test 32] Testing POST /api/v1/hub/factory-reset...');
   const factoryRes = await request('POST', '/api/v1/hub/factory-reset');

@@ -4,7 +4,13 @@ exports.authRoutes = void 0;
 const drizzle_orm_1 = require("drizzle-orm");
 const node_crypto_1 = require("node:crypto");
 const db_schema_1 = require("@eh-home/db-schema");
-const secret = () => process.env.AUTH_TOKEN_SECRET || 'eh-home-local-auth-secret-change-me';
+const secret = () => {
+    const configured = process.env.AUTH_TOKEN_SECRET;
+    if (process.env.NODE_ENV === 'production' && (!configured || configured === 'eh-home-local-auth-secret-change-me')) {
+        throw new Error('AUTH_TOKEN_SECRET must be set to a strong non-default secret in production');
+    }
+    return configured || 'eh-home-local-auth-secret-change-me';
+};
 const encode = (value) => Buffer.from(JSON.stringify(value)).toString('base64url');
 const decode = (value) => JSON.parse(Buffer.from(value, 'base64url').toString('utf8'));
 const passwordHash = (password) => {

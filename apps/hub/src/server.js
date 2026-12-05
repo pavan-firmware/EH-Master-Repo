@@ -237,9 +237,21 @@ function sanitizeMetadataForResponse(meta = {}) {
   return out;
 }
 
+function safeDecode(rawVal) {
+  try {
+    return decodeURIComponent(String(rawVal || ''));
+  } catch (_) {
+    return null;
+  }
+}
+
 function safeFirmwarePath(rawFilename) {
-  const cleanName = path.basename(decodeURIComponent(String(rawFilename || '')));
-  if (!cleanName || cleanName === '.' || cleanName === '..' || cleanName !== decodeURIComponent(String(rawFilename || '')).replace(/^\/+/, '')) {
+  const decoded = safeDecode(rawFilename);
+  if (decoded === null) {
+    return null;
+  }
+  const cleanName = path.basename(decoded);
+  if (!cleanName || cleanName === '.' || cleanName === '..' || cleanName !== decoded.replace(/^\/+/, '')) {
     return null;
   }
   const baseDir = path.resolve(FIRMWARE_DIR);
@@ -250,13 +262,20 @@ function safeFirmwarePath(rawFilename) {
   return { filename: cleanName, filePath: resolved };
 }
 
+function constantTimeStringEqual(aStr, bStr) {
+  const a = Buffer.from(String(aStr || ''), 'utf8');
+  const b = Buffer.from(String(bStr || ''), 'utf8');
+  if (a.length === 0 || a.length !== b.length) return false;
+  return crypto.timingSafeEqual(a, b);
+}
+
+const pinVerifyFailures = new Map(); // ip -> { count, lockedUntilMs }
+
 function verifyHubAuth(req, res) {
   const configuredToken = storage.getMetadata('hubAccessToken', null);
   if (!configuredToken) return true; // Unlinked / legacy pre-token migration
   const supplied = extractRequestToken(req);
-  const a = Buffer.from(String(supplied || ''), 'utf8');
-  const b = Buffer.from(String(configuredToken), 'utf8');
-  if (a.length === 0 || a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+  if (!constantTimeStringEqual(supplied, configuredToken)) {
     sendJson(res, 401, {
       status: 'error',
       error: 'Unauthorized: Valid Hub access token required',
@@ -271,20 +290,17 @@ function requiresHubAuth(method, pathname) {
   if (pathname === '/api/v1/hub/info' || pathname === '/api/v1/hub/link' || pathname === '/api/v1/hub/auth/verify' || pathname === '/api/v1/hub/register-device') {
     return false;
   }
-  if (pathname.startsWith('/api/v1/ota/firmware/')) return false; // ESP32 OTA binary pull
-  if (method === 'GET') {
-    return (
-      pathname === '/api/v1/hub/backup' ||
-      pathname === '/api/v1/hub/backups' ||
-      pathname === '/api/v1/hub/diagnostics/export' ||
-      pathname === '/api/v1/hub/storage/stats'
-    );
-  }
-  return true; // All mutating POST/PUT/PATCH/DELETE endpoints on linked Hub
+  if (method === 'GET' && pathname.startsWith('/api/v1/ota/firmware/')) return false; // ESP32 OTA binary pull
+  return true; // Protect all other reads and mutations on linked Hub
 }
 
 const server = http.createServer((req, res) => {
-  const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+  let url;
+  try {
+    url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+  } catch (_) {
+    return sendJson(res, 400, { status: 'error', error: 'Malformed request URL' });
+  }
   const pathname = url.pathname;
 
   if (req.method === 'OPTIONS') {
@@ -376,12 +392,11 @@ const server = http.createServer((req, res) => {
         }
         const existingHome = storage.getMetadata('homeId', null);
         const existingToken = storage.getMetadata('hubAccessToken', null);
-        if (existingHome && existingToken) {
+        if (existingHome) {
           const suppliedTok = extractRequestToken(req);
           const submittedPin = (payload.pin || '').toString().trim().replace(/[-\s]/g, '');
-          const pinMatch = submittedPin.length === 6 && submittedPin === getOrGenerateHubPin();
-          const tokMatch = suppliedTok && suppliedTok.length === existingToken.length &&
-            crypto.timingSafeEqual(Buffer.from(suppliedTok, 'utf8'), Buffer.from(existingToken, 'utf8'));
+          const pinMatch = submittedPin.length === 6 && constantTimeStringEqual(submittedPin, getOrGenerateHubPin());
+          const tokMatch = Boolean(existingToken && suppliedTok && constantTimeStringEqual(suppliedTok, existingToken));
           if (!pinMatch && !tokMatch) {
             return sendJson(res, 401, {
               status: 'error',
@@ -399,6 +414,7 @@ const server = http.createServer((req, res) => {
         if (payload.cloudHubSecret) storage.setMetadata('cloudHubSecret', payload.cloudHubSecret);
         console.log(`[Hub] Successfully linked to Home: ${payload.homeId} (Storage: ${storage.type})`);
         applyHubStatusLed();
+        cloudBridge.start();
         return sendJson(res, 200, {
           status: 'ok',
           message: 'Hub successfully linked to Home',
@@ -422,7 +438,8 @@ const server = http.createServer((req, res) => {
   // PATCH/PUT/DELETE /api/v1/hub/devices/:id - Edit or remove an adopted device
   const deviceItemMatch = pathname.match(/^\/api\/v1\/hub\/devices\/([^/]+)$/);
   if (deviceItemMatch) {
-    const targetId = decodeURIComponent(deviceItemMatch[1]);
+    const targetId = safeDecode(deviceItemMatch[1]);
+    if (!targetId) return sendJson(res, 400, { error: 'Invalid device ID encoding' });
     if (req.method === 'DELETE') {
       const existing = storage.getDevice(targetId);
       if (!existing) {
@@ -673,7 +690,8 @@ const server = http.createServer((req, res) => {
     return;
   }
   if (webhookItemMatch) {
-    const whId = decodeURIComponent(webhookItemMatch[1]);
+    const whId = safeDecode(webhookItemMatch[1]);
+    if (!whId) return sendJson(res, 400, { error: 'Invalid webhook ID encoding' });
     const action = webhookItemMatch[2];
     const list = Array.isArray(storage.getMetadata('webhookRules', [])) ? [...storage.getMetadata('webhookRules', [])] : [];
     const idx = list.findIndex(w => w.id === whId);
@@ -716,9 +734,12 @@ const server = http.createServer((req, res) => {
 
   // POST /api/v1/hub/unlink - Unlink Hub from current home
   if (req.method === 'POST' && pathname === '/api/v1/hub/unlink') {
+    cloudBridge.stop();
     storage.setMetadata('homeId', null);
     storage.setMetadata('claimToken', null);
     storage.setMetadata('hubAccessToken', null);
+    storage.setMetadata('cloudUrl', null);
+    storage.setMetadata('cloudHubSecret', null);
     storage.setMetadata('linkedAt', null);
     applyHubStatusLed();
     return sendJson(res, 200, { status: 'ok', message: 'Hub unlinked successfully' });
@@ -779,7 +800,8 @@ const server = http.createServer((req, res) => {
   // POST/PUT/PATCH /api/v1/routines - Create or edit routine on Hub (Zero flash wear or Dual-sync)
   const routineItemMatch = pathname.match(/^\/api\/v1\/routines\/([^/]+)$/);
   if (routineItemMatch && routineItemMatch[1] !== 'timers' && routineItemMatch[1] !== 'trigger') {
-    const targetRoutineId = decodeURIComponent(routineItemMatch[1]);
+    const targetRoutineId = safeDecode(routineItemMatch[1]);
+    if (!targetRoutineId) return sendJson(res, 400, { error: 'Invalid routine ID encoding' });
     if (req.method === 'DELETE') {
       storage.deleteRoutine(targetRoutineId);
       return sendJson(res, 200, { status: 'ok', message: `Routine ${targetRoutineId} deleted` });
@@ -1016,7 +1038,8 @@ const server = http.createServer((req, res) => {
   // POST/PUT/PATCH /api/v1/rules - Create, edit or toggle a cross-device automation rule
   const ruleItemMatch = pathname.match(/^\/api\/v1\/rules\/([^/]+)$/);
   if (ruleItemMatch && ruleItemMatch[1] !== 'test' && ruleItemMatch[1] !== 'logs') {
-    const targetRuleId = decodeURIComponent(ruleItemMatch[1]);
+    const targetRuleId = safeDecode(ruleItemMatch[1]);
+    if (!targetRuleId) return sendJson(res, 400, { error: 'Invalid rule ID encoding' });
     if (req.method === 'DELETE') {
       storage.deleteRule(targetRuleId);
       return sendJson(res, 200, { status: 'ok', message: `Rule ${targetRuleId} deleted` });
@@ -1220,6 +1243,17 @@ const server = http.createServer((req, res) => {
 
   // POST /api/v1/hub/auth/verify - Verify Hub Setup PIN for Secure Claim Handshake
   if (req.method === 'POST' && pathname === '/api/v1/hub/auth/verify') {
+    const clientIp = (req.socket && req.socket.remoteAddress) || 'unknown';
+    const failState = pinVerifyFailures.get(clientIp);
+    if (failState && failState.lockedUntilMs > Date.now()) {
+      const retryAfterSec = Math.ceil((failState.lockedUntilMs - Date.now()) / 1000);
+      return sendJson(res, 429, {
+        status: 'error',
+        verified: false,
+        retryAfterSeconds: retryAfterSec,
+        error: `Too many invalid PIN attempts. Retry in ${retryAfterSec}s.`,
+      });
+    }
     let body = '';
     req.on('data', chunk => body += chunk);
     req.on('end', () => {
@@ -1227,8 +1261,9 @@ const server = http.createServer((req, res) => {
         const payload = JSON.parse(body || '{}');
         const submittedPin = (payload.pin || '').toString().trim().replace(/[-\s]/g, '');
         const actualPin = getOrGenerateHubPin();
-        const isValid = (submittedPin === actualPin);
+        const isValid = submittedPin.length === 6 && constantTimeStringEqual(submittedPin, actualPin);
         if (isValid) {
+          pinVerifyFailures.delete(clientIp);
           console.log('[Hub] PIN verified successfully for claim handshake');
           const existingToken = storage.getMetadata('hubAccessToken', null);
           return sendJson(res, 200, {
@@ -1238,6 +1273,11 @@ const server = http.createServer((req, res) => {
             message: 'Hub PIN authentication successful',
           });
         }
+        const nextCount = (failState?.count || 0) + 1;
+        pinVerifyFailures.set(clientIp, {
+          count: nextCount,
+          lockedUntilMs: nextCount >= 5 ? Date.now() + 5 * 60 * 1000 : 0,
+        });
         console.warn('[Hub] Invalid PIN submitted during claim verification');
         return sendJson(res, 401, {
           status: 'error',
@@ -1402,7 +1442,8 @@ const server = http.createServer((req, res) => {
   // GET /api/v1/hub/energy/devices/:deviceId/latest or /api/v1/energy/devices/:deviceId/latest
   const latestMatch = pathname.match(/^\/api\/v1\/(?:hub\/)?energy\/devices\/([^/]+)\/latest$/);
   if (req.method === 'GET' && latestMatch) {
-    const deviceId = decodeURIComponent(latestMatch[1]);
+    const deviceId = safeDecode(latestMatch[1]);
+    if (!deviceId) return sendJson(res, 400, { error: 'Invalid device ID encoding' });
     const channel = parseInt(url.searchParams.get('channel') || url.searchParams.get('channelIndex') || '1', 10);
     const sample = storage.getLatestEnergySample(deviceId, channel);
     return sendJson(res, 200, {
@@ -1415,7 +1456,8 @@ const server = http.createServer((req, res) => {
   // GET /api/v1/hub/energy/devices/:deviceId/history or /api/v1/energy/devices/:deviceId/history
   const historyMatch = pathname.match(/^\/api\/v1\/(?:hub\/)?energy\/devices\/([^/]+)\/history$/);
   if (req.method === 'GET' && historyMatch) {
-    const deviceId = decodeURIComponent(historyMatch[1]);
+    const deviceId = safeDecode(historyMatch[1]);
+    if (!deviceId) return sendJson(res, 400, { error: 'Invalid device ID encoding' });
     const channel = parseInt(url.searchParams.get('channel') || url.searchParams.get('channelIndex') || '1', 10);
     const period = url.searchParams.get('period') || 'today';
     const history = storage.getDeviceEnergyHistory({ deviceId, channel, period });
@@ -1522,8 +1564,11 @@ const server = http.createServer((req, res) => {
   // DELETE /api/v1/ota/manifest/:filename - Delete a staged firmware binary
   const otaDelMatch = pathname.match(/^\/api\/v1\/ota\/manifest\/([^/]+)$/);
   if (req.method === 'DELETE' && otaDelMatch) {
-    const filename = path.basename(decodeURIComponent(otaDelMatch[1]));
-    const filePath = path.join(FIRMWARE_DIR, filename);
+    const safe = safeFirmwarePath(otaDelMatch[1]);
+    if (!safe || safe.filename === 'releases.json') {
+      return sendJson(res, 400, { error: 'Invalid or protected firmware binary path' });
+    }
+    const { filename, filePath } = safe;
     if (!fs.existsSync(filePath)) {
       return sendJson(res, 404, { error: `Staged firmware ${filename} not found` });
     }
@@ -1905,7 +1950,11 @@ const server = http.createServer((req, res) => {
     return;
   }
   if (backupItemMatch) {
-    const bkId = path.basename(decodeURIComponent(backupItemMatch[1]));
+    const decodedBk = safeDecode(backupItemMatch[1]);
+    const bkId = decodedBk ? path.basename(decodedBk) : null;
+    if (!bkId || bkId === '.' || bkId === '..') {
+      return sendJson(res, 400, { error: 'Invalid backup identifier' });
+    }
     const action = backupItemMatch[2];
     const filePath = path.join(getBackupDir(), `${bkId}.json`);
     if (!fs.existsSync(filePath)) return sendJson(res, 404, { error: 'Backup not found' });

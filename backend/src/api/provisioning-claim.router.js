@@ -33,8 +33,16 @@ class ProvisioningClaimApiRouter {
 
       // 4. Direct Device mTLS Registration Confirmation
       if (method === 'POST' && path === '/api/v1/devices/confirm-provisioning') {
-        const isProxyTrusted = remoteAddress === '127.0.0.1' || remoteAddress.startsWith('172.20.') || headers['x-internal-proxy-auth'] === 'trusted_gateway_token';
-        const clientCertFingerprint = headers['x-client-cert-fingerprint'] || body.clientCertFingerprint;
+        const expectedSecret = process.env.INTERNAL_PROXY_SECRET || (process.env.NODE_ENV === 'production' ? '' : 'trusted_gateway_token');
+        const isLoopback = remoteAddress === '127.0.0.1' || remoteAddress === '::1' || remoteAddress === '::ffff:127.0.0.1';
+        const isPrivateProxy = remoteAddress && remoteAddress.startsWith('172.20.');
+        const hasValidSecret = Boolean(expectedSecret && headers['x-internal-proxy-auth'] === expectedSecret);
+        const isProxyTrusted = process.env.NODE_ENV === 'production'
+          ? (isLoopback || isPrivateProxy) && hasValidSecret
+          : (isLoopback || (isPrivateProxy && hasValidSecret));
+        const clientCertFingerprint = isProxyTrusted
+          ? (headers['x-client-cert-fingerprint'] || body.clientCertFingerprint)
+          : body.clientCertFingerprint;
 
         const confirmResult = await this.provisioningService.confirmDeviceProvisioning({
           deviceId: body.deviceId,

@@ -40,7 +40,7 @@ class DeviceTrustApiRouter {
   async handle(method, rawPath, body = {}, headers = {}, params = {}) {
     const userId = params.userId || headers['x-user-id'] || null;
     const userRole = (headers['x-user-role'] || params.userRole || '').toUpperCase();
-    const isAdmin = userRole === 'ADMIN' || userRole === 'SUPERADMIN' || userRole === 'OWNER' || headers['x-admin-role'] === 'true';
+    const isAdmin = userRole === 'ADMIN' || userRole === 'SUPERADMIN' || userRole === 'PLATFORM_ADMIN' || headers['x-admin-role'] === 'true';
 
     // Normalize path
     const path = (rawPath.length > 1 && rawPath.endsWith('/')) ? rawPath.slice(0, -1) : rawPath;
@@ -70,13 +70,17 @@ class DeviceTrustApiRouter {
       const subPath = deviceRouteMatch[2] || '';
 
       // Check authorization to device's home if homeAuth is available
-      if (this.homeAuth && this.deviceRepo && userId && !isAdmin) {
+      if (this.homeAuth && this.deviceRepo && !isAdmin) {
+        if (!userId) {
+          return { status: 401, body: { error: 'UNAUTHORIZED', message: 'Authentication required for device trust operations' } };
+        }
         const auth = await this.deviceRepo.getDeviceAuthorization(deviceId);
-        if (auth) {
-          const authCheck = await this.homeAuth.authorizeRequest({ userId, homeId: auth.home_id });
-          if (!authCheck.isAuthorized) {
-            return { status: 403, body: { error: 'FORBIDDEN', message: 'Unauthorized for this device' } };
-          }
+        if (!auth) {
+          return { status: 404, body: { error: 'NOT_FOUND', message: 'Device is not claimed or not found' } };
+        }
+        const authCheck = await this.homeAuth.authorizeRequest({ userId, homeId: auth.home_id });
+        if (!authCheck.isAuthorized) {
+          return { status: 403, body: { error: 'FORBIDDEN', message: 'Unauthorized for this device' } };
         }
       }
 

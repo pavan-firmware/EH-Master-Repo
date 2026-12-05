@@ -172,7 +172,9 @@ class OperationalReadinessService {
     }
 
     try {
-      const isConnected = Boolean(this.mqttTransport.isConnected);
+      const isConnected = typeof this.mqttTransport.isReady === 'boolean'
+        ? this.mqttTransport.isReady
+        : Boolean(this.mqttTransport.isConnected);
       return {
         status: isConnected ? 'HEALTHY' : 'DEGRADED',
         check: isConnected ? 'PASS' : 'FAIL',
@@ -247,8 +249,11 @@ class OperationalReadinessService {
     }
 
     try {
-      if (typeof this.pushProvider.healthCheck === 'function') {
-        const res = await OperationalReadinessService.withTimeout(this.pushProvider.healthCheck(), this.timeoutMs);
+      const checkFn = typeof this.pushProvider.checkHealth === 'function'
+        ? () => this.pushProvider.checkHealth()
+        : (typeof this.pushProvider.healthCheck === 'function' ? () => this.pushProvider.healthCheck() : null);
+      if (checkFn) {
+        const res = await OperationalReadinessService.withTimeout(checkFn(), this.timeoutMs);
         return {
           status: res.status || 'HEALTHY',
           check: res.healthy !== false ? 'PASS' : 'FAIL',
@@ -292,8 +297,11 @@ class OperationalReadinessService {
     }
 
     try {
-      if (typeof this.backupProvider.healthCheck === 'function') {
-        const res = await OperationalReadinessService.withTimeout(this.backupProvider.healthCheck(), this.timeoutMs);
+      const checkFn = typeof this.backupProvider.checkHealth === 'function'
+        ? () => this.backupProvider.checkHealth()
+        : (typeof this.backupProvider.healthCheck === 'function' ? () => this.backupProvider.healthCheck() : null);
+      if (checkFn) {
+        const res = await OperationalReadinessService.withTimeout(checkFn(), this.timeoutMs);
         return {
           status: res.status || 'HEALTHY',
           check: res.healthy !== false ? 'PASS' : 'FAIL',

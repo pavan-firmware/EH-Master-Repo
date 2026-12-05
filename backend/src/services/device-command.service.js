@@ -315,10 +315,10 @@ class DeviceCommandService {
     }
 
     const isDefaultAlias = actorContext.homeId === 'home_default' || actorContext.homeId === 'local-home';
-    if (actorContext.homeId && !isDefaultAlias && auth.home_id !== actorContext.homeId) {
-      // Check if user is a member of the device's home or owns the device
+    if (!actorContext.homeId || isDefaultAlias || auth.home_id !== actorContext.homeId) {
+      // Check if user is actually a member of the device's home (never cross-tenant rebind)
       let isMember = false;
-      if (auth.claimed_by_user_id === actorContext.userId) {
+      if (auth.claimed_by_user_id && auth.claimed_by_user_id === actorContext.userId) {
         isMember = true;
       } else {
         try {
@@ -326,20 +326,8 @@ class DeviceCommandService {
           isMember = memberships.some(m => m.home_id === auth.home_id);
         } catch (_) {}
       }
-      if (!isMember) {
-        // If user is owner/member in active context, auto-rebind device authorization
-        try {
-          if (this.deviceRepo && this.deviceRepo.db) {
-            await this.deviceRepo.db.update('device_authorizations', auth.device_id, {
-              home_id: actorContext.homeId,
-              claimed_by_user_id: actorContext.userId
-            });
-            isMember = true;
-          }
-        } catch (_) {}
-      }
-      if (!isMember) {
-        throw new Error(`Authorization failed: Device ${deviceId} does not belong to home ${actorContext.homeId}`);
+      if (!isMember || (!isDefaultAlias && actorContext.homeId && auth.home_id !== actorContext.homeId)) {
+        throw new Error(`Authorization failed: Device ${deviceId} does not belong to home ${actorContext.homeId || 'unknown'}`);
       }
     }
 

@@ -214,24 +214,42 @@ class HomeAuthorizationService {
   async authorizeRequest({ userId, homeId = null, deviceId = null, roomId = null, floorId = null, allowedRoles = null, requiredCapability = null }) {
     let targetHomeId = homeId;
 
-    if (!targetHomeId && deviceId) {
-      targetHomeId = await this.getHomeIdForDevice(deviceId);
+    if (deviceId) {
+      const deviceHomeId = await this.getHomeIdForDevice(deviceId);
+      if (targetHomeId && deviceHomeId && deviceHomeId !== targetHomeId) {
+        return { isAuthorized: false, statusCode: 403, message: `Device '${deviceId}' does not belong to home '${targetHomeId}'` };
+      }
       if (!targetHomeId) {
-        return { isAuthorized: false, statusCode: 404, message: `Device '${deviceId}' not found or not assigned to a home` };
+        if (!deviceHomeId) {
+          return { isAuthorized: false, statusCode: 404, message: `Device '${deviceId}' not found or not assigned to a home` };
+        }
+        targetHomeId = deviceHomeId;
       }
     }
 
-    if (!targetHomeId && roomId) {
-      targetHomeId = await this.getHomeIdForRoom(roomId);
+    if (roomId) {
+      const roomHomeId = await this.getHomeIdForRoom(roomId);
+      if (targetHomeId && roomHomeId && roomHomeId !== targetHomeId) {
+        return { isAuthorized: false, statusCode: 403, message: `Room '${roomId}' does not belong to home '${targetHomeId}'` };
+      }
       if (!targetHomeId) {
-        return { isAuthorized: false, statusCode: 404, message: `Room '${roomId}' not found` };
+        if (!roomHomeId) {
+          return { isAuthorized: false, statusCode: 404, message: `Room '${roomId}' not found` };
+        }
+        targetHomeId = roomHomeId;
       }
     }
 
-    if (!targetHomeId && floorId) {
-      targetHomeId = await this.getHomeIdForFloor(floorId);
+    if (floorId) {
+      const floorHomeId = await this.getHomeIdForFloor(floorId);
+      if (targetHomeId && floorHomeId && floorHomeId !== targetHomeId) {
+        return { isAuthorized: false, statusCode: 403, message: `Floor '${floorId}' does not belong to home '${targetHomeId}'` };
+      }
       if (!targetHomeId) {
-        return { isAuthorized: false, statusCode: 404, message: `Floor '${floorId}' not found` };
+        if (!floorHomeId) {
+          return { isAuthorized: false, statusCode: 404, message: `Floor '${floorId}' not found` };
+        }
+        targetHomeId = floorHomeId;
       }
     }
 
@@ -256,6 +274,43 @@ class HomeAuthorizationService {
       role: check.role,
       permissions: check.permissions
     };
+  }
+
+  async assertHomeAccess(actorContext, homeId, requiredCapability = null) {
+    const userId = actorContext && (actorContext.userId || actorContext.id);
+    if (!userId) {
+      const err = new Error('Authentication required');
+      err.statusCode = 401;
+      throw err;
+    }
+    const res = await this.authorizeRequest({ userId, homeId, requiredCapability });
+    if (!res.isAuthorized) {
+      const err = new Error(res.message || 'Forbidden');
+      err.statusCode = res.statusCode || 403;
+      throw err;
+    }
+    return res;
+  }
+
+  async assertDeviceAccess(actorContext, deviceId, requiredCapability = null) {
+    const userId = actorContext && (actorContext.userId || actorContext.id);
+    if (!userId) {
+      const err = new Error('Authentication required');
+      err.statusCode = 401;
+      throw err;
+    }
+    const res = await this.authorizeRequest({
+      userId,
+      homeId: actorContext.homeId || null,
+      deviceId,
+      requiredCapability
+    });
+    if (!res.isAuthorized) {
+      const err = new Error(res.message || 'Forbidden');
+      err.statusCode = res.statusCode || 403;
+      throw err;
+    }
+    return res;
   }
 }
 

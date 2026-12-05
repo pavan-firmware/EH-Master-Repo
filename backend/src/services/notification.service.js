@@ -60,14 +60,17 @@ class NotificationService {
   }
 
   _subscribeToEventBus() {
-    if (typeof this.eventBus.on === 'function') {
-      this.eventBus.on('event', async (event) => {
-        try {
-          await this.handleAuthoritativeEvent(event);
-        } catch (err) {
-          console.error(`[NotificationService] Error handling event ${event.type}:`, err.message);
-        }
-      });
+    const handler = async (event) => {
+      try {
+        await this.handleAuthoritativeEvent(event);
+      } catch (err) {
+        console.error(`[NotificationService] Error handling event ${event && event.type}:`, err.message);
+      }
+    };
+    if (typeof this.eventBus.subscribe === 'function') {
+      this._unsubscribeBus = this.eventBus.subscribe('*', handler);
+    } else if (typeof this.eventBus.on === 'function') {
+      this.eventBus.on('event', handler);
     }
   }
 

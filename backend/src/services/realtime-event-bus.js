@@ -55,20 +55,29 @@ class RealtimeEventBus {
 
   /**
    * Publish a domain event to all subscribers of a home.
-   * @param {Object} opts
-   * @param {string}  opts.homeId
-   * @param {string}  opts.type         - SSEEventType
-   * @param {string}  [opts.deviceId]
-   * @param {Object}  opts.payload
+   * Accepts `{ homeId, type, deviceId, payload, data }` or legacy `(topic, payloadObj)`.
    * @returns {Object} the SSEEventEnvelope that was emitted
    */
-  publish({ homeId, type, deviceId = null, payload, data }) {
+  publish(payloadOrType, legacyPayload = null) {
+    let opts = payloadOrType;
+    if (typeof payloadOrType === 'string') {
+      const obj = (legacyPayload && typeof legacyPayload === 'object') ? legacyPayload : { value: legacyPayload };
+      opts = {
+        ...obj,
+        type: payloadOrType,
+        homeId: obj.homeId || obj.home_id || '*',
+        deviceId: obj.deviceId || obj.device_id || null,
+        payload: obj.payload !== undefined ? obj.payload : obj
+      };
+    }
+    const { homeId, type, deviceId = null, payload, data } = opts || {};
     const eventPayload = payload !== undefined ? payload : data;
     if (!type || eventPayload === undefined) {
       throw new Error('type and payload are required to publish an event');
     }
 
-    const targetHomeId = homeId || '*';
+    const rawHomeId = homeId || '*';
+    const targetHomeId = rawHomeId === 'global' ? '*' : rawHomeId;
     const event = {
       schemaVersion: 1,
       eventId: crypto.randomUUID(),
@@ -80,20 +89,24 @@ class RealtimeEventBus {
       _seq: 1
     };
 
-    if (targetHomeId === '*' || !this._listeners.has(targetHomeId)) {
-      // Broadcast to all active SSE home streams
-      for (const [hId, homeListeners] of this._listeners.entries()) {
-        const hSeq = (this._sequences.get(hId) || 0) + 1;
-        this._sequences.set(hId, hSeq);
-        const hEvent = { ...event, homeId: hId, _seq: hSeq };
-        for (const listener of [...homeListeners]) {
-          try {
-            listener(hEvent);
-          } catch (err) {
-            console.error(`[RealtimeEventBus] Listener error for home ${hId}:`, err.message);
-          }
+    const deliver = (bucketKey, ev) => {
+      const listeners = this._listeners.get(bucketKey);
+      if (!listeners || listeners.size === 0) return;
+      for (const listener of [...listeners]) {
+        try {
+          listener(ev);
+        } catch (err) {
+          console.error(`[RealtimeEventBus] Listener error for home ${bucketKey}:`, err.message);
         }
       }
+    };
+
+    if (targetHomeId === '*') {
+      const seq = (this._sequences.get('*') || 0) + 1;
+      this._sequences.set('*', seq);
+      event._seq = seq;
+      // Only deliver unscoped/system events to explicit wildcard ('*') subscribers — never leak across tenant home streams.
+      deliver('*', event);
       return event;
     }
 
@@ -101,17 +114,8 @@ class RealtimeEventBus {
     this._sequences.set(targetHomeId, seq);
     event._seq = seq;
 
-    const listeners = this._listeners.get(targetHomeId);
-    if (listeners && listeners.size > 0) {
-      const snapshot = [...listeners];
-      for (const listener of snapshot) {
-        try {
-          listener(event);
-        } catch (err) {
-          console.error(`[RealtimeEventBus] Listener error for home ${targetHomeId}:`, err.message);
-        }
-      }
-    }
+    deliver(targetHomeId, event);
+    deliver('*', event);
 
     return event;
   }

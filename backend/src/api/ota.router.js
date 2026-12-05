@@ -45,14 +45,22 @@ class OtaApiRouter {
 
   handleBinaryDownload(req, res, pathname) {
     const rawFilename = pathname.replace('/api/v1/ota/binaries/', '');
-    const filename = path.basename(decodeURIComponent(rawFilename));
-    if (!filename || filename === '.' || filename === '..') {
+    let decoded;
+    try {
+      decoded = decodeURIComponent(rawFilename);
+    } catch (_) {
+      res.writeHead(400, { 'Content-Type': 'application/json' });
+      return res.end(JSON.stringify({ success: false, error: 'Malformed filename encoding' }));
+    }
+    const filename = path.basename(decoded);
+    if (!filename || filename === '.' || filename === '..' || filename === 'releases.json') {
       res.writeHead(400, { 'Content-Type': 'application/json' });
       return res.end(JSON.stringify({ success: false, error: 'Invalid filename' }));
     }
 
-    const filePath = path.join(this.firmwareDir, filename);
-    if (!fs.existsSync(filePath)) {
+    const baseDir = path.resolve(this.firmwareDir);
+    const filePath = path.resolve(baseDir, filename);
+    if (!filePath.startsWith(baseDir + path.sep) || !fs.existsSync(filePath)) {
       res.writeHead(404, { 'Content-Type': 'application/json' });
       return res.end(JSON.stringify({ success: false, error: `Firmware binary '${filename}' not found` }));
     }
@@ -150,30 +158,67 @@ class OtaApiRouter {
 
       // 7. Maintenance History
       if (pathname === '/api/v1/ota/maintenance' && method === 'GET') {
+        if (!user || !user.id) {
+          return { status: 401, body: { success: false, error: 'Authentication required' } };
+        }
         const { homeId, deviceId } = query;
-        const userId = user ? user.id : null;
-        const history = await this.otaService.getMaintenanceHistory({ homeId, deviceId, userId });
+        const history = await this.otaService.getMaintenanceHistory({
+          homeId,
+          deviceId,
+          userId: user.id,
+          userRole: user.role || 'USER'
+        });
         return { status: 200, body: { success: true, data: history } };
       }
 
       // 8. Ingest Device Progress Telemetry
       if (pathname === '/api/v1/ota/telemetry/progress' && method === 'POST') {
+        if (!user || !user.id) {
+          return { status: 401, body: { success: false, error: 'Authentication required' } };
+        }
         const { deviceId, operationId, progressPercent, stage } = body;
-        await this.otaService.handleOtaProgress({ deviceId, operationId, progressPercent, stage });
+        await this.otaService.handleOtaProgress({
+          deviceId,
+          operationId,
+          progressPercent,
+          stage,
+          userId: user.id,
+          userRole: user.role || 'USER'
+        });
         return { status: 200, body: { success: true } };
       }
 
       // 9. Ingest Device Success Confirmation
       if (pathname === '/api/v1/ota/telemetry/success' && method === 'POST') {
+        if (!user || !user.id) {
+          return { status: 401, body: { success: false, error: 'Authentication required' } };
+        }
         const { deviceId, operationId, installedVersion } = body;
-        await this.otaService.handleOtaSuccess({ deviceId, operationId, installedVersion });
+        await this.otaService.handleOtaSuccess({
+          deviceId,
+          operationId,
+          installedVersion,
+          userId: user.id,
+          userRole: user.role || 'USER'
+        });
         return { status: 200, body: { success: true } };
       }
 
       // 10. Ingest Device Failure / Rollback Confirmation
       if (pathname === '/api/v1/ota/telemetry/failure' && method === 'POST') {
+        if (!user || !user.id) {
+          return { status: 401, body: { success: false, error: 'Authentication required' } };
+        }
         const { deviceId, operationId, errorCode, errorMessage, isRollback } = body;
-        await this.otaService.handleOtaFailure({ deviceId, operationId, errorCode, errorMessage, isRollback });
+        await this.otaService.handleOtaFailure({
+          deviceId,
+          operationId,
+          errorCode,
+          errorMessage,
+          isRollback,
+          userId: user.id,
+          userRole: user.role || 'USER'
+        });
         return { status: 200, body: { success: true } };
       }
 

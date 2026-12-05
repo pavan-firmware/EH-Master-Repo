@@ -226,8 +226,13 @@ class ReliabilityService {
       }).catch(() => {});
     }
 
-    if (this.eventBus) {
-      this.eventBus.emit('reliability.incident.created', { homeId, deviceId, incident });
+    if (this.eventBus && typeof this.eventBus.publish === 'function') {
+      this.eventBus.publish({
+        type: 'reliability.incident.created',
+        homeId,
+        deviceId,
+        payload: { homeId, deviceId, incident }
+      });
     }
 
     return { incidentId: id, created: true, incident };
@@ -405,14 +410,19 @@ class ReliabilityService {
       verification_started_at: new Date().toISOString()
     });
 
-    if (this.eventBus) {
-      this.eventBus.emit('reliability.recovery.initiated', {
-        attemptId: id,
-        incidentId,
+    if (this.eventBus && typeof this.eventBus.publish === 'function') {
+      this.eventBus.publish({
+        type: 'reliability.recovery.initiated',
         homeId: incident.home_id,
         deviceId: incident.device_id,
-        actionType,
-        commandAccepted
+        payload: {
+          attemptId: id,
+          incidentId,
+          homeId: incident.home_id,
+          deviceId: incident.device_id,
+          actionType,
+          commandAccepted
+        }
       });
     }
 
@@ -536,14 +546,19 @@ class ReliabilityService {
     // Snapshot new health state
     await this.snapshotDeviceHealth(attempt.device_id, attempt.home_id);
 
-    if (this.eventBus) {
-      this.eventBus.emit('reliability.recovery.verified', {
-        attemptId,
-        incidentId: attempt.incident_id,
+    if (this.eventBus && typeof this.eventBus.publish === 'function') {
+      this.eventBus.publish({
+        type: 'reliability.recovery.verified',
         homeId: attempt.home_id,
         deviceId: attempt.device_id,
-        resultStatus,
-        healthScore: health.healthScore
+        payload: {
+          attemptId,
+          incidentId: attempt.incident_id,
+          homeId: attempt.home_id,
+          deviceId: attempt.device_id,
+          resultStatus,
+          healthScore: health.healthScore
+        }
       });
     }
 
