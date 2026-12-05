@@ -21,8 +21,8 @@
     "maxRelayAmpsPerChannel": 16.0,
     "maxTotalAmps": 16.0,
     "gpioMap": {
-      "relay_ch1": 18,
-      "switch_in_ch1": 4
+      "relay_ch1": 0,
+      "switch_in_ch1": 18
     }
   },
   "connectivityProfile": {

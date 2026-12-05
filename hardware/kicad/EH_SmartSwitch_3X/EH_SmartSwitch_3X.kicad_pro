@@ -240,7 +240,7 @@
       "internal_id": "",
       "mfg": "",
       "mpn": "",
-      "sch_revision": ""
+      "sch_revision": "v1"
     },
     "layer_pairs": [],
     "layer_presets": [],
@@ -488,7 +488,7 @@
     "pinned_symbol_libs": []
   },
   "meta": {
-    "filename": "EH_SmartSocket_3X.kicad_pro",
+    "filename": "EH_SmartSwitch_3X.kicad_pro",
     "version": 3
   },
   "net_settings": {
@@ -525,7 +525,7 @@
       "idf": "",
       "netlist": "",
       "plot": "",
-      "specctra_dsn": "EH_SmartSocket_3X.dsn",
+      "specctra_dsn": "EH_SmartSwitch_3X.dsn",
       "vrml": ""
     },
     "page_layout_descr_file": ""
@@ -643,18 +643,18 @@
     "subpart_id_separator": 0,
     "top_level_sheets": [
       {
-        "filename": "EH_SmartSocket_3X.kicad_sch",
-        "name": "EH_SmartSocket_3X",
+        "filename": "EH_SmartSwitch_3X.kicad_sch",
+        "name": "EH_SmartSwitch_3X",
         "uuid": "f9d67cc4-17b1-4d90-af8c-44d151defeef"
       }
     ],
-    "used_designators": "R16,K4-6",
+    "used_designators": "AC1,R16,C24-25,K4-6",
     "variants": []
   },
   "sheets": [
     [
       "f9d67cc4-17b1-4d90-af8c-44d151defeef",
-      "EH_SmartSocket_3X"
+      "EH_SmartSwitch_3X"
     ],
     [
       "6555ce73-51dd-4374-b23d-bce5e2f644bb",

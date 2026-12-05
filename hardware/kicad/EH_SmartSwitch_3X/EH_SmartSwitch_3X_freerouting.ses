@@ -1,6 +1,6 @@
 
-(session EH_SmartSocket_3X_freerouting.ses
-  (base_design EH_SmartSocket_3X_freerouting.dsn)
+(session EH_SmartSwitch_3X_freerouting.ses
+  (base_design EH_SmartSwitch_3X_freerouting.dsn)
   (placement
     (resolution um 10)
     (component Resistor_SMD:R_0603_1608Metric

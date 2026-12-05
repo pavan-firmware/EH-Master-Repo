@@ -36,14 +36,16 @@
     "maxRelayAmpsPerChannel": 10.0,
     "maxTotalAmps": 16.0,
     "gpioMap": {
-      "relay_ch1": 18,
-      "relay_ch2": 19,
-      "relay_ch3": 20,
-      "relay_ch4": 21,
-      "switch_in_ch1": 4,
-      "switch_in_ch2": 5,
-      "switch_in_ch3": 6,
-      "switch_in_ch4": 7
+      "relay_ch1": 0,
+      "relay_ch2": 1,
+      "relay_ch3": 2,
+      "relay_ch4": 3,
+      "switch_in_ch1": 18,
+      "switch_in_ch2": 19,
+      "switch_in_ch3": 20,
+      "switch_in_ch4": 21,
+      "bl0942_tx": 6,
+      "bl0942_rx": 7
     }
   },
   "connectivityProfile": {
