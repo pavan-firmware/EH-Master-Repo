@@ -13,6 +13,7 @@ process.env.NTP_PORT = String(NTP_TEST_PORT);
 process.env.EH_HUB_SETUP_PIN = '842109';
 const testDataDir = path.join(__dirname, 'test-data');
 process.env.HUB_DATA_DIR = testDataDir;
+process.env.EH_HUB_WIFI_DRY_RUN = 'true';
 
 if (fs.existsSync(testDataDir)) {
   try {
